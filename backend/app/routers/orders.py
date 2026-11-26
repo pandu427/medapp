@@ -53,6 +53,10 @@ class ProductCreateIn(BaseModel):
     price: float = Field(ge=0.01)
 
 
+class DeliveryAssignmentIn(BaseModel):
+    delivery_person_id: int | None
+
+
 def require_patient(user):
     if user.role != Role.PATIENT:
         raise HTTPException(status_code=403, detail="Patient account required")
@@ -130,10 +134,15 @@ def my_orders(db: Session = Depends(get_db), actor=Depends(get_current_user)):
     require_patient(actor)
     orders = (db.query(MedicineOrder).filter_by(patient_id=actor.id, clinic_id=actor.clinic_id)
               .order_by(MedicineOrder.created_at.desc()).all())
-    return [serialize_order(order,
+    result = []
+    for order in orders:
+        delivery_name = db.query(User.full_name).filter(User.id == order.delivery_person_id).scalar() if order.delivery_person_id else None
+        result.append({**serialize_order(order,
                             db.query(MedicineOrderItem).filter_by(order_id=order.id).all(),
-                            db.query(MedicineOrderPayment).filter_by(order_id=order.id).all())
-            for order in orders]
+                            db.query(MedicineOrderPayment).filter_by(order_id=order.id).all()),
+                       "delivery_person_id": order.delivery_person_id,
+                       "delivery_person_name": delivery_name})
+    return result
 
 
 @router.get("/admin")
@@ -150,16 +159,64 @@ def clinic_orders(page: int = Query(1, ge=1), page_size: int = Query(2, ge=1, le
     for order, patient_name, patient_email in rows:
         item_rows = db.query(MedicineOrderItem).filter_by(order_id=order.id).all()
         payment_rows = db.query(MedicineOrderPayment).filter_by(order_id=order.id).order_by(MedicineOrderPayment.created_at).all()
+        delivery_name = db.query(User.full_name).filter(User.id == order.delivery_person_id).scalar() if order.delivery_person_id else None
         result.append({**serialize_order(order, item_rows, payment_rows),
-                       "patient_name": patient_name, "patient_email": patient_email})
+                       "patient_name": patient_name, "patient_email": patient_email,
+                       "delivery_person_id": order.delivery_person_id,
+                       "delivery_person_name": delivery_name})
     return {"items": result, "total": total, "page": page, "page_size": page_size}
+
+
+@router.get("/assignable")
+def assignable_orders(db: Session = Depends(get_db),
+                      actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN, Role.RECEPTIONIST))):
+    rows = (db.query(MedicineOrder, User.full_name, User.email)
+            .join(User, User.id == MedicineOrder.patient_id)
+            .filter(MedicineOrder.clinic_id == actor.clinic_id,
+                    MedicineOrder.status.notin_(["DELIVERED", "CANCELLED"]))
+            .order_by(MedicineOrder.created_at.desc()).limit(500).all())
+    results = []
+    for order, patient_name, patient_email in rows:
+        items = db.query(MedicineOrderItem).filter_by(order_id=order.id).all()
+        delivery_name = db.query(User.full_name).filter(User.id == order.delivery_person_id).scalar() if order.delivery_person_id else None
+        results.append({**serialize_order(order, items), "patient_name": patient_name,
+                        "patient_email": patient_email, "delivery_person_id": order.delivery_person_id,
+                        "delivery_person_name": delivery_name})
+    return results
+
+
+@router.get("/delivery-staff")
+def delivery_staff(db: Session = Depends(get_db),
+                   actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN, Role.RECEPTIONIST))):
+    staff = (db.query(User).filter_by(clinic_id=actor.clinic_id, role=Role.DELIVERY, is_active=True)
+             .order_by(User.full_name).all())
+    return [{"id": person.id, "name": person.full_name, "email": person.email} for person in staff]
+
+
+@router.patch("/admin/{order_id}/delivery-person")
+def assign_delivery_person(order_id: int, data: DeliveryAssignmentIn, db: Session = Depends(get_db),
+                           actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN, Role.RECEPTIONIST))):
+    order = db.query(MedicineOrder).filter_by(id=order_id, clinic_id=actor.clinic_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status in ("DELIVERED", "CANCELLED"):
+        raise HTTPException(status_code=409, detail="Completed or cancelled orders cannot be assigned")
+    if data.delivery_person_id is not None:
+        person = db.query(User).filter_by(id=data.delivery_person_id, clinic_id=actor.clinic_id,
+                                          role=Role.DELIVERY, is_active=True).first()
+        if not person:
+            raise HTTPException(status_code=404, detail="Active delivery person not found in this hospital")
+    order.delivery_person_id = data.delivery_person_id
+    db.commit()
+    return {"order_id": order.id, "delivery_person_id": order.delivery_person_id}
 
 
 @router.get("/delivery")
 def delivery_orders(db: Session = Depends(get_db), actor=Depends(require_roles(Role.DELIVERY))):
     rows = (db.query(MedicineOrder, User.full_name, User.email)
             .join(User, User.id == MedicineOrder.patient_id)
-            .filter(MedicineOrder.clinic_id == actor.clinic_id)
+            .filter(MedicineOrder.clinic_id == actor.clinic_id,
+                    MedicineOrder.delivery_person_id == actor.id)
             .order_by(MedicineOrder.created_at.desc()).limit(500).all())
     return [{**serialize_order(order, db.query(MedicineOrderItem).filter_by(order_id=order.id).all()),
              "patient_name": patient_name, "patient_email": patient_email}
@@ -169,7 +226,8 @@ def delivery_orders(db: Session = Depends(get_db), actor=Depends(require_roles(R
 @router.patch("/delivery/{order_id}/status")
 def update_delivery_status(order_id: int, data: OrderStatusUpdateIn, db: Session = Depends(get_db),
                            actor=Depends(require_roles(Role.DELIVERY))):
-    order = db.query(MedicineOrder).filter_by(id=order_id, clinic_id=actor.clinic_id).first()
+    order = db.query(MedicineOrder).filter_by(id=order_id, clinic_id=actor.clinic_id,
+                                              delivery_person_id=actor.id).first()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     transitions = {"PREPARING": "OUT_FOR_DELIVERY", "OUT_FOR_DELIVERY": "DELIVERED"}

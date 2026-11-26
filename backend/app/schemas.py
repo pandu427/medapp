@@ -42,6 +42,8 @@ class UserOut(BaseModel):
     full_name: str
     email: AppEmail
     role: Role
+    clinic_id: int | None = None
+    clinic_name: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
 class TokenOut(BaseModel):
@@ -53,6 +55,7 @@ class PatientCreate(BaseModel):
     full_name: str = Field(min_length=1, max_length=160)
     email: AppEmail
     password: str = Field(min_length=10)
+    clinic_id: int | None = None
     mobile: str = ""
     age: int | None = None
     blood_group: str | None = None

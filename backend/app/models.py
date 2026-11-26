@@ -151,6 +151,7 @@ class MedicineOrder(Base):
     delivery_address: Mapped[str] = mapped_column(Text)
     total_amount: Mapped[float] = mapped_column(Float)
     status: Mapped[str] = mapped_column(String(24), default="PLACED")
+    delivery_person_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 class MedicineOrderItem(Base):

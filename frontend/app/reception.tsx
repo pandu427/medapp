@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { router } from "expo-router";
 import { api } from "../src/services/api";
 import { clearAuthToken, getAuthToken } from "../src/services/auth";
+import DeliveryOrderAssignments from "../src/components/DeliveryOrderAssignments";
 
 type Patient = { id: number; name: string; email: string; active: boolean; mobile?: string; age?: number; blood_group?: string; systolic_bp?: number; diastolic_bp?: number };
 type Appointment = { id: number; patient_name: string; doctor_name: string; scheduled_at: string; status: string };
@@ -155,6 +156,7 @@ export default function ReceptionPage() {
             <Metric label="Waiting" value={waiting} note="Ready for doctor" />
             <Metric label="Doctors" value={doctors.length} note="Available providers" />
           </View>
+          <DeliveryOrderAssignments />
           {showForm && <View style={s.formCard}>
             <Text style={s.cardTitle}>Create patient account</Text>
             <Text style={s.cardSub}>Add the basic profile and initial blood pressure reading.</Text>

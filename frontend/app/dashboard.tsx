@@ -11,7 +11,6 @@ export default function Dashboard() {
   const [appointments, setAppointments] = useState<any[]>([]);
   const [patientProfile, setPatientProfile] = useState<any>(null);
   const [doctors, setDoctors] = useState<any[]>([]);
-  const [hospitals, setHospitals] = useState<any[]>([]);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -23,10 +22,10 @@ export default function Dashboard() {
         const user = await api.get("/api/v1/auth/me");
         setMe(user.data);
         if (user.data.role === "PATIENT") {
-          const [profile, list, doctorList, hospitalList] = await Promise.all([
-            api.get("/api/v1/patients/me"), api.get("/api/v1/appointments"), api.get("/api/v1/doctors"), api.get("/api/v1/doctors/clinics")
+          const [profile, list, doctorList] = await Promise.all([
+            api.get("/api/v1/patients/me"), api.get("/api/v1/appointments"), api.get("/api/v1/doctors")
           ]);
-          setPatientProfile(profile.data); setAppointments(list.data); setDoctors(doctorList.data); setHospitals(hospitalList.data);
+          setPatientProfile(profile.data); setAppointments(list.data); setDoctors(doctorList.data);
         } else if (["SCANNING", "LABORATORY", "DELIVERY"].includes(user.data.role)) {
           setAppointments([]);
         } else {
@@ -39,7 +38,7 @@ export default function Dashboard() {
 
   if (!me && !error) return <View style={s.center}><ActivityIndicator /><Text>Loading dashboard...</Text></View>;
 
-  if (me?.role === "PATIENT") return <PatientDashboard profile={patientProfile} appointments={appointments} doctors={doctors} hospitals={hospitals} error={error} onRefresh={load} />;
+  if (me?.role === "PATIENT") return <PatientDashboard profile={patientProfile} appointments={appointments} doctors={doctors} error={error} onRefresh={load} />;
 
   const role = me?.role || "USER";
   const modules: Record<string, string[]> = {
@@ -74,9 +73,9 @@ export default function Dashboard() {
   </Screen>;
 }
 
-function PatientDashboard({ profile, appointments, doctors, hospitals, error, onRefresh }: { profile: any; appointments: any[]; doctors: any[]; hospitals: any[]; error: string; onRefresh: () => Promise<void> }) {
+function PatientDashboard({ profile, appointments, doctors, error, onRefresh }: { profile: any; appointments: any[]; doctors: any[]; error: string; onRefresh: () => Promise<void> }) {
   const [doctorId, setDoctorId] = useState<number | null>(null);
-  const [hospitalId, setHospitalId] = useState<number | null>(null);
+  const hospitalId = profile?.clinic_id as number | undefined;
   const [appointmentPeriod, setAppointmentPeriod] = useState<"ALL" | "WEEK" | "MONTH" | "YEAR">("ALL");
   const [date, setDate] = useState(() => { const value = new Date(); value.setDate(value.getDate() + 1); return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`; });
   const [time, setTime] = useState("09:00");
@@ -97,7 +96,7 @@ function PatientDashboard({ profile, appointments, doctors, hospitals, error, on
     const nextWeek = new Date(weekStart); nextWeek.setDate(nextWeek.getDate() + 7);
     return scheduled >= weekStart && scheduled < nextWeek;
   });
-  const visibleDoctors = hospitalId ? doctors.filter((doctor) => doctor.clinic_id === hospitalId) : doctors;
+  const visibleDoctors = doctors.filter((doctor) => doctor.clinic_id === hospitalId);
 
   async function bookAppointment() {
     if (!doctorId) { setBookingError("Select a doctor first."); return; }
@@ -120,10 +119,7 @@ function PatientDashboard({ profile, appointments, doctors, hospitals, error, on
     {profile?.visits?.length ? <View style={patientStyles.card}><Text style={patientStyles.heading}>Latest treatment</Text>{profile.visits.slice(0, 3).map((visit: any) => <View key={visit.id} style={patientStyles.listRow}><Text style={patientStyles.itemTitle}>Visit {visit.visit_number} · {new Date(visit.created_at).toLocaleDateString()}</Text>{visit.diagnosis ? <Text style={patientStyles.detail}>Diagnosis: {visit.diagnosis}</Text> : null}{visit.symptoms ? <Text style={patientStyles.muted}>Symptoms: {visit.symptoms}</Text> : null}{visit.treatment_details ? <Text style={patientStyles.muted}>Treatment: {visit.treatment_details}</Text> : null}{visit.clinical_notes ? <Text style={patientStyles.muted}>Clinical notes: {visit.clinical_notes}</Text> : null}{visit.doctor_advice ? <Text style={patientStyles.muted}>Doctor’s advice: {visit.doctor_advice}</Text> : null}{visit.follow_up_date ? <Text style={patientStyles.muted}>Next follow-up: {visit.follow_up_date}</Text> : null}{visit.prescriptions?.map((medicine: any, index: number) => <Text key={index} style={patientStyles.muted}>{typeof medicine === "string" ? medicine : `Medicine: ${medicine.medicine_name || "—"}${medicine.dosage ? ` · Dosage ${medicine.dosage}` : ""}${medicine.frequency ? ` · Frequency ${medicine.frequency}` : ""}${medicine.duration ? ` · Duration ${medicine.duration}` : ""}${medicine.timing ? ` · ${medicine.timing} food` : ""}`}</Text>)}{visit.investigations?.map((investigation: any, index: number) => <View key={`investigation-${index}`}><Text style={patientStyles.muted}>Test: {investigation.name} · {investigation.status}{investigation.result ? ` · Findings: ${investigation.result}` : ""}</Text><InvestigationReportButton id={investigation.id} filename={investigation.report_filename} /></View>)}</View>)}</View> : null}
     <PatientInvestigations profile={profile} />
     <View style={patientStyles.card}><Text style={patientStyles.heading}>Book an appointment</Text><Text style={patientStyles.muted}>Choose a hospital, then select a doctor.</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={patientStyles.doctorList}>
-        <Pressable onPress={() => { setHospitalId(null); setDoctorId(null); }} style={[patientStyles.doctor, hospitalId === null && patientStyles.doctorSelected]}><Text style={[patientStyles.doctorName, hospitalId === null && patientStyles.selectedText]}>All hospitals</Text><Text style={patientStyles.doctorMeta}>Show every available doctor</Text></Pressable>
-        {hospitals.map((hospital) => <Pressable key={hospital.id} onPress={() => { setHospitalId(hospital.id); setDoctorId(null); }} style={[patientStyles.doctor, hospitalId === hospital.id && patientStyles.doctorSelected]}><Text style={[patientStyles.doctorName, hospitalId === hospital.id && patientStyles.selectedText]}>{hospital.name}</Text><Text style={patientStyles.doctorMeta}>{hospital.address || "Hospital"} · {hospital.doctor_count} doctor(s)</Text><Text style={patientStyles.doctorMeta}>{hospital.scanning_available ? "Scanning available" : "Scanning not available"} · {hospital.laboratory_available ? "Laboratory available" : "Lab not available"}</Text></Pressable>)}
-      </ScrollView>
+      <View style={patientStyles.hospitalList}><View style={patientStyles.hospitalCard}><Text style={patientStyles.doctorName}>{profile?.clinic_name || "Your selected hospital"}</Text><Text style={patientStyles.doctorMeta}>Hospital selected during registration</Text></View></View>
       <Text style={patientStyles.heading}>Choose a doctor</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={patientStyles.doctorList}>{visibleDoctors.map((doctor) => <Pressable key={doctor.id} onPress={() => setDoctorId(doctor.id)} style={[patientStyles.doctor, doctorId === doctor.id && patientStyles.doctorSelected]}><Text style={[patientStyles.doctorName, doctorId === doctor.id && patientStyles.selectedText]}>{doctor.name}</Text><Text style={patientStyles.doctorMeta}>{doctor.clinic_name} · {doctor.specialization || "Care provider"}{doctor.consultation_fee ? ` · ${doctor.consultation_fee}` : ""}</Text></Pressable>)}</ScrollView>
       <View style={patientStyles.row}><TextInput value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" style={[patientStyles.input, patientStyles.dateInput]} /><TextInput value={time} onChangeText={setTime} placeholder="09:00" style={[patientStyles.input, patientStyles.timeInput]} /></View><TextInput value={reason} onChangeText={setReason} placeholder="Reason for visit (optional)" style={patientStyles.input} />{bookingError ? <Text style={patientStyles.error}>{bookingError}</Text> : null}{message ? <Text style={patientStyles.success}>{message}</Text> : null}<Pressable disabled={booking} onPress={() => void bookAppointment()} style={patientStyles.primary}><Text style={patientStyles.primaryText}>{booking ? "Booking…" : "Request appointment"}</Text></Pressable></View>
@@ -190,6 +186,7 @@ const s=StyleSheet.create({
 });
 
 const patientStyles = StyleSheet.create({
+  hospitalList: { gap: 8, paddingVertical: 12 }, hospitalCard: { borderWidth: 1, borderColor: "#DCE6E3", borderRadius: 10, padding: 12, backgroundColor: "#FBFDFC" },
   page: { flex: 1, backgroundColor: "#F4F7F8" }, content: { width: "100%", maxWidth: 1040, alignSelf: "center", padding: 22, gap: 14 }, top: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12, paddingVertical: 12 }, kicker: { color: "#147D72", fontSize: 10, fontWeight: "900", letterSpacing: 1.4 }, title: { color: "#19363D", fontSize: 28, fontWeight: "900", marginTop: 6 }, muted: { color: "#748688", fontSize: 12, marginTop: 5 }, signOut: { backgroundColor: "white", borderWidth: 1, borderColor: "#DCE6E3", borderRadius: 9, paddingVertical: 9, paddingHorizontal: 13 }, signOutText: { color: "#486366", fontWeight: "700", fontSize: 12 }, metrics: { flexDirection: "row", flexWrap: "wrap", gap: 10 }, metric: { flexGrow: 1, flexBasis: 150, backgroundColor: "white", borderWidth: 1, borderColor: "#E5ECEA", borderRadius: 12, padding: 15 }, metricLabel: { color: "#788B8C", fontSize: 11, fontWeight: "700" }, metricValue: { color: "#147D72", fontSize: 22, fontWeight: "900", marginTop: 7 }, orderButton: { backgroundColor: "#147D72", padding: 17, borderRadius: 13, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, orderTitle: { color: "white", fontSize: 15, fontWeight: "900" }, orderSub: { color: "#D8F0E8", fontSize: 11, marginTop: 5 }, orderArrow: { color: "white", fontSize: 28, marginLeft: 12 }, card: { backgroundColor: "white", borderWidth: 1, borderColor: "#E5ECEA", borderRadius: 14, padding: 17 }, heading: { color: "#1D3B40", fontSize: 16, fontWeight: "900" }, detail: { color: "#456164", fontSize: 12, marginTop: 7 }, doctorList: { gap: 8, paddingVertical: 12 }, doctor: { minWidth: 160, borderWidth: 1, borderColor: "#DCE6E3", borderRadius: 10, padding: 11, backgroundColor: "#FBFDFC" }, doctorSelected: { backgroundColor: "#E6F4EF", borderColor: "#82BFAE" }, doctorName: { color: "#29464A", fontSize: 12, fontWeight: "800" }, doctorMeta: { color: "#7B8C8D", fontSize: 10, marginTop: 4 }, selectedText: { color: "#147D72" }, row: { flexDirection: "row", gap: 8 }, input: { borderWidth: 1, borderColor: "#DCE5E3", borderRadius: 8, paddingHorizontal: 11, paddingVertical: 10, color: "#19363D", marginTop: 8, fontSize: 12 }, dateInput: { flex: 2 }, timeInput: { flex: 1 }, primary: { backgroundColor: "#147D72", borderRadius: 8, alignSelf: "flex-start", paddingVertical: 11, paddingHorizontal: 15, marginTop: 10 }, primaryText: { color: "white", fontWeight: "800", fontSize: 12 }, periodList: { flexDirection: "row", gap: 7, paddingVertical: 10 }, periodChip: { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: "#F0F5F3" }, periodChipSelected: { backgroundColor: "#147D72" }, periodText: { color: "#627879", fontSize: 11, fontWeight: "700" }, periodTextSelected: { color: "white" }, listRow: { borderTopWidth: 1, borderColor: "#EEF2F1", paddingVertical: 12, marginTop: 7 }, itemTitle: { color: "#29464A", fontSize: 12, fontWeight: "800" }, invoice: { color: "#147D72", fontSize: 11, marginTop: 7 }, error: { color: "#A43932", backgroundColor: "#FCE9E7", padding: 10, borderRadius: 8, fontSize: 12 }, success: { color: "#28704C", backgroundColor: "#E1F4EB", padding: 10, borderRadius: 8, fontSize: 12, marginTop: 8 },
   investigationHeadingRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, investigationCount: { color: "#147D72", backgroundColor: "#E3F2ED", borderRadius: 12, minWidth: 24, textAlign: "center", paddingHorizontal: 8, paddingVertical: 4, fontSize: 11, fontWeight: "900" }, departmentSection: { borderTopWidth: 1, borderColor: "#EDF2F1", marginTop: 12, paddingTop: 12 }, departmentTitle: { color: "#147D72", fontSize: 13, fontWeight: "900" }, investigationRow: { borderTopWidth: 1, borderColor: "#EDF2F1", paddingTop: 12, marginTop: 10, gap: 5 }, investigationTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }, investigationMain: { flex: 1 }, investigationStatus: { color: "#8A6427", backgroundColor: "#FFF2DC", borderRadius: 12, paddingHorizontal: 8, paddingVertical: 5, fontSize: 9, fontWeight: "900", overflow: "hidden" }, investigationComplete: { color: "#28704C", backgroundColor: "#E1F4EB" }, investigationFinding: { color: "#29464A", backgroundColor: "#EDF6F3", borderRadius: 8, padding: 9, fontSize: 11, lineHeight: 16 }
 });

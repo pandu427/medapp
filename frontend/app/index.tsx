@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { View, Text, TextInput, Pressable, StyleSheet, ScrollView } from "react-native";
+import { useEffect, useState } from "react";
+import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
 import { router } from "expo-router";
 import { api } from "../src/services/api";
 import { saveAuthToken } from "../src/services/auth";
@@ -14,11 +14,25 @@ export default function LoginScreen() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [hospitals, setHospitals] = useState<any[]>([]);
+  const [loadingHospitals, setLoadingHospitals] = useState(false);
+  const [selectedHospital, setSelectedHospital] = useState<any>(null);
+  const [hospitalError, setHospitalError] = useState("");
+
+  useEffect(() => {
+    if (!registering) return;
+    setLoadingHospitals(true); setHospitalError("");
+    api.get("/api/v1/auth/hospitals")
+      .then(({ data }) => setHospitals(data))
+      .catch(() => setHospitalError("Unable to load hospitals. Please try again."))
+      .finally(() => setLoadingHospitals(false));
+  }, [registering]);
 
   function switchMode() {
     setRegistering((value) => !value);
     setSettingUpAdmin(false);
     setError(""); setFullName(""); setPhone(""); setConfirmPassword(""); setEmail(""); setPassword("");
+    setSelectedHospital(null); setHospitalError("");
   }
 
   function startAdminSetup() {
@@ -29,6 +43,7 @@ export default function LoginScreen() {
   async function submit() {
     setError("");
     if (registering || settingUpAdmin) {
+      if (registering && !selectedHospital) { setError("Choose a hospital before creating your account."); return; }
       if (!fullName.trim() || !email.trim()) { setError("Enter your name and email address."); return; }
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email.trim())) { setError("Enter a valid email address, for example name@gmail.com or name@clinic.in."); return; }
       const phoneDigits = phone.replace(/\D/g, "");
@@ -41,7 +56,7 @@ export default function LoginScreen() {
       const { data } = settingUpAdmin
         ? await api.post("/api/v1/auth/setup-admin", { full_name: fullName.trim(), email: email.trim().toLowerCase(), password })
         : registering
-          ? await api.post("/api/v1/auth/register", { full_name: fullName.trim(), email: email.trim().toLowerCase(), password, mobile: phone.trim() })
+          ? await api.post("/api/v1/auth/register", { full_name: fullName.trim(), email: email.trim().toLowerCase(), password, mobile: phone.trim(), clinic_id: selectedHospital.id })
           : await api.post("/api/v1/auth/login", { email: email.trim().toLowerCase(), password });
       await saveAuthToken(data.access_token);
       const role = data.user?.role;
@@ -57,17 +72,15 @@ export default function LoginScreen() {
     <Text style={s.brand}>MEDICAL MANAGEMENT</Text>
     <Text style={s.title}>{settingUpAdmin ? "Set up your clinic" : registering ? "Create your account" : "Welcome back"}</Text>
     <Text style={s.sub}>{settingUpAdmin ? "Create the first clinic administrator account." : registering ? "Register as a patient to access your health dashboard." : "Sign in to your clinic workspace."}</Text>
-    {registering || settingUpAdmin ? <><Text style={s.label}>Full name</Text><TextInput style={s.input} autoCapitalize="words" value={fullName} onChangeText={setFullName} placeholder="Your name" placeholderTextColor="#91A0AE" /></> : null}
-    {registering ? <><Text style={s.label}>Phone number</Text><TextInput style={s.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={30} placeholder="e.g. +91 98765 43210" placeholderTextColor="#91A0AE" /></> : null}
-    <Text style={s.label}>Email / username</Text>
-    <TextInput style={s.input} autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#91A0AE" />
-    <Text style={s.label}>Password</Text>
-    <TextInput style={s.input} secureTextEntry value={password} onChangeText={setPassword} placeholder="Enter your password" placeholderTextColor="#91A0AE" />
-    {registering || settingUpAdmin ? <><Text style={s.label}>Confirm password</Text><TextInput style={s.input} secureTextEntry value={confirmPassword} onChangeText={setConfirmPassword} placeholder="Enter your password again" placeholderTextColor="#91A0AE" /></> : null}
+    {registering ? <View style={s.hospitalSection}><Text style={s.label}>Choose your hospital</Text><Text style={s.hospitalHint}>Select a hospital before creating your patient account.</Text>{loadingHospitals ? <ActivityIndicator color="#1677C8" /> : hospitalError ? <Text style={s.error}>{hospitalError}</Text> : hospitals.length ? hospitals.map((hospital) => <Pressable key={hospital.id} disabled={!!selectedHospital && selectedHospital.id !== hospital.id} onPress={() => setSelectedHospital(hospital)} style={[s.hospitalOption, selectedHospital?.id === hospital.id && s.hospitalSelected, selectedHospital && selectedHospital.id !== hospital.id && s.hospitalDimmed]}><Text style={s.hospitalName}>{hospital.name}</Text><Text style={s.hospitalAddress}>{hospital.address || "Hospital"}</Text></Pressable>) : <Text style={s.hospitalHint}>No hospitals are registered yet.</Text>}</View> : null}
+    {registering && selectedHospital ? <View style={s.selectedBanner}><Text style={s.selectedText}>Selected hospital: {selectedHospital.name}</Text><Pressable disabled={busy} onPress={() => setSelectedHospital(null)}><Text style={s.changeHospital}>Change</Text></Pressable></View> : null}
+    {(!registering || selectedHospital) && (registering || settingUpAdmin) ? <><Text style={s.label}>Full name</Text><TextInput style={s.input} autoCapitalize="words" value={fullName} onChangeText={setFullName} placeholder="Your name" placeholderTextColor="#91A0AE" /></> : null}
+    {registering && selectedHospital ? <><Text style={s.label}>Phone number</Text><TextInput style={s.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={30} placeholder="e.g. +91 98765 43210" placeholderTextColor="#91A0AE" /></> : null}
+    {(!registering || selectedHospital || settingUpAdmin) ? <><Text style={s.label}>Email / username</Text><TextInput style={s.input} autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#91A0AE" /><Text style={s.label}>Password</Text><TextInput style={s.input} secureTextEntry value={password} onChangeText={setPassword} placeholder="Enter your password" placeholderTextColor="#91A0AE" />{registering || settingUpAdmin ? <><Text style={s.label}>Confirm password</Text><TextInput style={s.input} secureTextEntry value={confirmPassword} onChangeText={setConfirmPassword} placeholder="Enter your password again" placeholderTextColor="#91A0AE" /></> : null}</> : null}
     {error ? <Text style={s.error}>{error}</Text> : null}
-    <Pressable style={[s.button, busy && s.disabled]} onPress={() => void submit()} disabled={busy}>
+    {(!registering || !!selectedHospital) ? <Pressable style={[s.button, busy && s.disabled]} onPress={() => void submit()} disabled={busy || (registering && !selectedHospital)}>
       <Text style={s.buttonText}>{busy ? (registering || settingUpAdmin ? "Creating account…" : "Signing in…") : settingUpAdmin ? "Create clinic admin" : registering ? "Register" : "Sign in"}</Text>
-    </Pressable>
+    </Pressable> : null}
     {!settingUpAdmin && <Pressable onPress={switchMode} disabled={busy} style={s.switchButton}><Text style={s.switchText}>{registering ? "Already have an account? Sign in" : "New patient? Create an account"}</Text></Pressable>}
     {!registering && !settingUpAdmin ? <Pressable onPress={startAdminSetup} disabled={busy} style={s.switchButton}><Text style={s.switchText}>First time? Set up clinic administrator</Text></Pressable> : null}
     {!registering && !settingUpAdmin ? <Text style={s.hint}>Sign in with your account, or create a patient account.</Text> : <Text style={s.hint}>{settingUpAdmin ? "Available only before the first clinic user is created. Use a password with at least 10 characters." : "Enter a valid phone number, email, and password with at least 10 characters."}</Text>}
@@ -88,5 +101,6 @@ const s = StyleSheet.create({
   switchButton: { alignItems: "center", paddingVertical: 7 },
   switchText: { color: "#1677C8", fontWeight: "700", textAlign: "center" },
   hint: { fontSize: 12, color: "#64748B", marginTop: 4, textAlign: "center" },
-  error: { color: "#B91C1C", backgroundColor: "#FEF2F2", padding: 10, borderRadius: 8, fontSize: 12 }
+  error: { color: "#B91C1C", backgroundColor: "#FEF2F2", padding: 10, borderRadius: 8, fontSize: 12 },
+  hospitalSection: { gap: 8 }, hospitalHint: { fontSize: 12, color: "#64748B" }, hospitalOption: { borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 10, padding: 12, backgroundColor: "#FFFFFF" }, hospitalSelected: { borderColor: "#1677C8", backgroundColor: "#EFF6FF" }, hospitalDimmed: { opacity: 0.45 }, hospitalName: { color: "#14243A", fontWeight: "800" }, hospitalAddress: { color: "#64748B", fontSize: 12, marginTop: 4 }, selectedBanner: { backgroundColor: "#EFF6FF", padding: 11, borderRadius: 9, flexDirection: "row", justifyContent: "space-between", gap: 8 }, selectedText: { color: "#164E86", fontWeight: "700", flex: 1 }, changeHospital: { color: "#1677C8", fontWeight: "800" }
 });

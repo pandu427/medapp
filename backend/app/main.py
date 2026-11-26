@@ -31,6 +31,11 @@ with engine.begin() as connection:
         connection.execute(text("ALTER TABLE patient_profiles ADD COLUMN diastolic_bp INTEGER"))
 
 with engine.begin() as connection:
+    order_columns = {column["name"] for column in inspect(connection).get_columns("medicine_orders")}
+    if "delivery_person_id" not in order_columns:
+        connection.execute(text("ALTER TABLE medicine_orders ADD COLUMN delivery_person_id INTEGER REFERENCES users(id)"))
+
+with engine.begin() as connection:
     consultation_columns = {column["name"] for column in inspect(connection).get_columns("consultations")}
     consultation_migrations = {
         "treatment_details": "TEXT",

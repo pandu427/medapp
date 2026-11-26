@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import get_current_user, require_roles
-from app.models import User, PatientProfile, Role, Appointment, Visit, Vital, Consultation, Prescription, Investigation, Invoice
+from app.models import User, PatientProfile, Role, Appointment, Visit, Vital, Consultation, Prescription, Investigation, Invoice, Clinic
 from app.schemas import PatientCreate
 from app.security import hash_password
 
@@ -162,7 +162,9 @@ def my_patient_profile(db: Session = Depends(get_db), actor=Depends(get_current_
             "invoices": [{"id": i.id, "description": i.description, "amount": i.amount, "status": i.status,
                 "created_at": i.created_at.isoformat()} for i in db.query(Invoice).filter_by(
                     patient_id=actor.id, clinic_id=actor.clinic_id, appointment_id=visit.appointment_id).order_by(Invoice.created_at.desc()).all()]})
+    clinic = db.query(Clinic).filter_by(id=actor.clinic_id).first()
     return {"id": actor.id, "full_name": actor.full_name, "email": actor.email,
+            "clinic_id": actor.clinic_id, "clinic_name": clinic.name if clinic else "Hospital",
             "mobile": profile.mobile, "age": profile.age, "blood_group": profile.blood_group,
             "height_cm": profile.height_cm, "weight_kg": profile.weight_kg, "bmi": bmi,
             "systolic_bp": profile.systolic_bp, "diastolic_bp": profile.diastolic_bp,

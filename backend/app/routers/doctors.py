@@ -11,8 +11,7 @@ def list_doctors(db: Session = Depends(get_db),
                  actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN, Role.PATIENT, Role.RECEPTIONIST, Role.DOCTOR))):
     query = db.query(DoctorProfile).join(User).join(Clinic, Clinic.id == User.clinic_id).filter(
         User.is_active == True, Clinic.is_active == True)
-    if actor.role != Role.PATIENT:
-        query = query.filter(User.clinic_id == actor.clinic_id)
+    query = query.filter(User.clinic_id == actor.clinic_id)
     rows = query.all()
     return [{"id": r.user_id, "name": r.user.full_name, "specialization": r.specialization,
              "consultation_fee": r.consultation_fee, "clinic_id": r.user.clinic_id,

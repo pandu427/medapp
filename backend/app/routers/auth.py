@@ -4,13 +4,18 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from app.database import get_db
-from app.models import User, PatientProfile, Role
+from app.models import User, PatientProfile, Role, Clinic
 from app.schemas import AppEmail, LoginIn, TokenOut, UserOut, PatientCreate
 from app.security import verify_password, create_access_token, hash_password
 from app.dependencies import get_current_user
 from app.core.config import settings
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+@router.get("/hospitals")
+def public_hospitals(db: Session = Depends(get_db)):
+    clinics = db.query(Clinic).filter(Clinic.is_active.is_(True)).order_by(Clinic.name.asc()).all()
+    return [{"id": clinic.id, "name": clinic.name, "address": clinic.address} for clinic in clinics]
 
 class AdminSetupIn(BaseModel):
     full_name: str = Field(min_length=1, max_length=160)
@@ -32,12 +37,17 @@ def login(data: LoginIn, db: Session = Depends(get_db)):
 
 @router.post("/register", response_model=TokenOut)
 def register_patient(data: PatientCreate, db: Session = Depends(get_db)):
+    if data.clinic_id is None:
+        raise HTTPException(status_code=422, detail="Choose a hospital before creating your account")
+    clinic = db.query(Clinic).filter_by(id=data.clinic_id, is_active=True).first()
+    if not clinic:
+        raise HTTPException(status_code=404, detail="Hospital not found or inactive")
     email = data.email.lower()
     if db.query(User).filter(User.email.ilike(email)).first():
         raise HTTPException(status_code=409, detail="An account already exists for this email")
     user = User(full_name=data.full_name.strip(), email=email,
                 password_hash=hash_password(data.password), role=Role.PATIENT,
-                clinic_id=settings.clinic_id)
+                clinic_id=clinic.id)
     db.add(user)
     db.flush()
     db.add(PatientProfile(user_id=user.id, mobile=data.mobile, age=data.age,
@@ -78,5 +88,8 @@ def setup_admin(data: AdminSetupIn, db: Session = Depends(get_db)):
     return {"access_token": create_access_token(str(user.id)), "user": user}
 
 @router.get("/me", response_model=UserOut)
-def me(user=Depends(get_current_user)):
-    return user
+def me(user=Depends(get_current_user), db: Session = Depends(get_db)):
+    clinic = db.query(Clinic).filter(Clinic.id == user.clinic_id).first()
+    return {"id": user.id, "full_name": user.full_name, "email": user.email,
+            "role": user.role, "clinic_id": user.clinic_id,
+            "clinic_name": clinic.name if clinic else "Hospital"}

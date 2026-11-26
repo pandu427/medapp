@@ -112,8 +112,10 @@ def doctor_dashboard(day: date | None = None, db: Session = Depends(get_db),
 def book(data: AppointmentCreate, db: Session = Depends(get_db), user=Depends(get_current_user)):
     if user.role != Role.PATIENT:
         raise HTTPException(403, "Only patients can self-book")
+    if data.clinic_id is not None and data.clinic_id != user.clinic_id:
+        raise HTTPException(422, "You can only book at the hospital selected during registration")
     doctor = db.query(User).filter_by(id=data.doctor_id, role=Role.DOCTOR, is_active=True).first()
-    if not doctor:
+    if not doctor or doctor.clinic_id != user.clinic_id:
         raise HTTPException(404, "Doctor not found")
     if data.clinic_id is not None and doctor.clinic_id != data.clinic_id:
         raise HTTPException(422, "Selected doctor belongs to another hospital")
