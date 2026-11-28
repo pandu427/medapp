@@ -20,6 +20,29 @@ class Clinic(Base):
     name: Mapped[str] = mapped_column(String(180), unique=True)
     address: Mapped[str] = mapped_column(String(255), default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    hospital_code: Mapped[str] = mapped_column(String(24), unique=True, index=True, nullable=True)
+    admin_setup_completed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class SuperAdmin(Base):
+    __tablename__ = "super_admins"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(32), default="SUPER_ADMIN")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class SuperAdminAuditLog(Base):
+    __tablename__ = "super_admin_audit_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("super_admins.id"), index=True)
+    action: Mapped[str] = mapped_column(String(120))
+    entity_type: Mapped[str] = mapped_column(String(80))
+    entity_id: Mapped[int] = mapped_column(Integer)
+    details: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 class AppointmentStatus(str, Enum):
     SCHEDULED = "SCHEDULED"
@@ -36,7 +59,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[Role] = mapped_column(SAEnum(Role), index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    clinic_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), default=1, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 class PatientProfile(Base):
@@ -64,7 +87,7 @@ class DoctorProfile(Base):
 class Appointment(Base):
     __tablename__ = "appointments"
     id: Mapped[int] = mapped_column(primary_key=True)
-    clinic_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
+    clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), default=1, index=True)
     patient_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     doctor_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     scheduled_at: Mapped[datetime] = mapped_column(DateTime, index=True)
@@ -135,7 +158,7 @@ class Investigation(Base):
 class Invoice(Base):
     __tablename__ = "invoices"
     id: Mapped[int] = mapped_column(primary_key=True)
-    clinic_id: Mapped[int] = mapped_column(Integer, index=True)
+    clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), index=True)
     patient_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     appointment_id: Mapped[int | None] = mapped_column(ForeignKey("appointments.id"), nullable=True)
     description: Mapped[str] = mapped_column(String(300), default="Consultation")
@@ -147,7 +170,7 @@ class MedicineOrder(Base):
     __tablename__ = "medicine_orders"
     id: Mapped[int] = mapped_column(primary_key=True)
     patient_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    clinic_id: Mapped[int] = mapped_column(Integer, index=True)
+    clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), index=True)
     delivery_address: Mapped[str] = mapped_column(Text)
     total_amount: Mapped[float] = mapped_column(Float)
     status: Mapped[str] = mapped_column(String(24), default="PLACED")
@@ -177,7 +200,7 @@ class MedicineProduct(Base):
     __tablename__ = "medicine_products"
     id: Mapped[int] = mapped_column(primary_key=True)
     product_key: Mapped[str] = mapped_column(String(80), unique=True, index=True)
-    clinic_id: Mapped[int] = mapped_column(Integer, index=True)
+    clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), index=True)
     name: Mapped[str] = mapped_column(String(180))
     category: Mapped[str] = mapped_column(String(80), default="Medicine")
     description: Mapped[str] = mapped_column(String(500), default="")

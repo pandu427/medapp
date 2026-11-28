@@ -2,8 +2,9 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, HTTPExce
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.models import Appointment, AppointmentStatus, User, Role
+from app.models import Appointment, AppointmentStatus, User, Role, Clinic
 from app.realtime import hub
+from app.security import decode_token
 
 router = APIRouter(tags=["Queue"])
 
@@ -20,7 +21,26 @@ def queue(clinic_id: int, db: Session = Depends(get_db), user=Depends(get_curren
 
 @router.websocket("/ws/queue/{clinic_id}")
 async def queue_socket(websocket: WebSocket, clinic_id: int):
-    # Production: authenticate this WebSocket with a short-lived token and verify clinic membership.
+    token = websocket.query_params.get("token")
+    payload = decode_token(token) if token else None
+    try:
+        user_id = int(payload.get("sub")) if payload and payload.get("token_type") != "super_admin" else None
+    except (TypeError, ValueError):
+        user_id = None
+    if user_id is None:
+        await websocket.close(code=4401)
+        return
+    db_session = get_db()
+    db = next(db_session)
+    try:
+        user = (db.query(User).join(Clinic, Clinic.id == User.clinic_id)
+                .filter(User.id == user_id, User.is_active.is_(True),
+                        User.clinic_id == clinic_id, Clinic.is_active.is_(True)).first())
+        if not user:
+            await websocket.close(code=4403)
+            return
+    finally:
+        db_session.close()
     await hub.connect(clinic_id, websocket)
     try:
         while True:

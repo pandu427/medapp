@@ -7,6 +7,15 @@
     "orientation": "default",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
+    "ios": {
+      "bundleIdentifier": "com.medicalmanagement.app",
+      "supportsTablet": true,
+      "buildNumber": "1"
+    },
+    "android": {
+      "package": "com.medicalmanagement.app",
+      "versionCode": 1
+    },
     "plugins": [
       "expo-router",
       "expo-secure-store",

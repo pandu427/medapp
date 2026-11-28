@@ -12,21 +12,24 @@ export default function LoginScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [hospitals, setHospitals] = useState<any[]>([]);
   const [loadingHospitals, setLoadingHospitals] = useState(false);
   const [selectedHospital, setSelectedHospital] = useState<any>(null);
   const [hospitalError, setHospitalError] = useState("");
+  const availableHospitals = settingUpAdmin ? hospitals.filter((hospital) => hospital.admin_setup_available) : hospitals;
 
   useEffect(() => {
-    if (!registering) return;
+    if (!registering && !settingUpAdmin) return;
     setLoadingHospitals(true); setHospitalError("");
     api.get("/api/v1/auth/hospitals")
       .then(({ data }) => setHospitals(data))
       .catch(() => setHospitalError("Unable to load hospitals. Please try again."))
       .finally(() => setLoadingHospitals(false));
-  }, [registering]);
+  }, [registering, settingUpAdmin]);
 
   function switchMode() {
     setRegistering((value) => !value);
@@ -38,12 +41,13 @@ export default function LoginScreen() {
   function startAdminSetup() {
     setRegistering(false); setSettingUpAdmin(true);
     setError(""); setFullName(""); setPhone(""); setConfirmPassword(""); setEmail(""); setPassword("");
+    setSelectedHospital(null); setHospitalError("");
   }
 
   async function submit() {
     setError("");
     if (registering || settingUpAdmin) {
-      if (registering && !selectedHospital) { setError("Choose a hospital before creating your account."); return; }
+      if ((registering || settingUpAdmin) && !selectedHospital) { setError("Choose a hospital before creating your account."); return; }
       if (!fullName.trim() || !email.trim()) { setError("Enter your name and email address."); return; }
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email.trim())) { setError("Enter a valid email address, for example name@gmail.com or name@clinic.in."); return; }
       const phoneDigits = phone.replace(/\D/g, "");
@@ -54,7 +58,7 @@ export default function LoginScreen() {
     setBusy(true);
     try {
       const { data } = settingUpAdmin
-        ? await api.post("/api/v1/auth/setup-admin", { full_name: fullName.trim(), email: email.trim().toLowerCase(), password })
+        ? await api.post("/api/v1/auth/setup-admin", { full_name: fullName.trim(), email: email.trim().toLowerCase(), password, hospital_id: selectedHospital.id })
         : registering
           ? await api.post("/api/v1/auth/register", { full_name: fullName.trim(), email: email.trim().toLowerCase(), password, mobile: phone.trim(), clinic_id: selectedHospital.id })
           : await api.post("/api/v1/auth/login", { email: email.trim().toLowerCase(), password });
@@ -68,22 +72,21 @@ export default function LoginScreen() {
     } finally { setBusy(false); }
   }
 
-  return <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled"><View style={s.panel}>
+  return <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag"><View style={s.panel}>
     <Text style={s.brand}>MEDICAL MANAGEMENT</Text>
     <Text style={s.title}>{settingUpAdmin ? "Set up your clinic" : registering ? "Create your account" : "Welcome back"}</Text>
     <Text style={s.sub}>{settingUpAdmin ? "Create the first clinic administrator account." : registering ? "Register as a patient to access your health dashboard." : "Sign in to your clinic workspace."}</Text>
-    {registering ? <View style={s.hospitalSection}><Text style={s.label}>Choose your hospital</Text><Text style={s.hospitalHint}>Select a hospital before creating your patient account.</Text>{loadingHospitals ? <ActivityIndicator color="#1677C8" /> : hospitalError ? <Text style={s.error}>{hospitalError}</Text> : hospitals.length ? hospitals.map((hospital) => <Pressable key={hospital.id} disabled={!!selectedHospital && selectedHospital.id !== hospital.id} onPress={() => setSelectedHospital(hospital)} style={[s.hospitalOption, selectedHospital?.id === hospital.id && s.hospitalSelected, selectedHospital && selectedHospital.id !== hospital.id && s.hospitalDimmed]}><Text style={s.hospitalName}>{hospital.name}</Text><Text style={s.hospitalAddress}>{hospital.address || "Hospital"}</Text></Pressable>) : <Text style={s.hospitalHint}>No hospitals are registered yet.</Text>}</View> : null}
-    {registering && selectedHospital ? <View style={s.selectedBanner}><Text style={s.selectedText}>Selected hospital: {selectedHospital.name}</Text><Pressable disabled={busy} onPress={() => setSelectedHospital(null)}><Text style={s.changeHospital}>Change</Text></Pressable></View> : null}
+    {(registering || settingUpAdmin) ? <View style={s.hospitalSection}><Text style={s.label}>Choose your hospital</Text><Text style={s.hospitalHint}>{settingUpAdmin ? "Select a hospital that still needs its first administrator." : "Select a hospital before creating your patient account."}</Text>{loadingHospitals ? <ActivityIndicator color="#1677C8" /> : hospitalError ? <Text style={s.error}>{hospitalError}</Text> : availableHospitals.length ? availableHospitals.map((hospital) => <Pressable key={hospital.id} disabled={!!selectedHospital && selectedHospital.id !== hospital.id} onPress={() => setSelectedHospital(hospital)} style={[s.hospitalOption, selectedHospital?.id === hospital.id && s.hospitalSelected, selectedHospital && selectedHospital.id !== hospital.id && s.hospitalDimmed]}><Text style={s.hospitalName}>{hospital.name}</Text><Text style={s.hospitalAddress}>{hospital.address || "Hospital"}</Text></Pressable>) : <Text style={s.hospitalHint}>{settingUpAdmin ? "All active hospitals already have an administrator." : "No hospitals are registered yet."}</Text>}</View> : null}
+    {(registering || settingUpAdmin) && selectedHospital ? <View style={s.selectedBanner}><Text style={s.selectedText}>Selected hospital: {selectedHospital.name}</Text><Pressable disabled={busy} onPress={() => setSelectedHospital(null)}><Text style={s.changeHospital}>Change</Text></Pressable></View> : null}
     {(!registering || selectedHospital) && (registering || settingUpAdmin) ? <><Text style={s.label}>Full name</Text><TextInput style={s.input} autoCapitalize="words" value={fullName} onChangeText={setFullName} placeholder="Your name" placeholderTextColor="#91A0AE" /></> : null}
     {registering && selectedHospital ? <><Text style={s.label}>Phone number</Text><TextInput style={s.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" maxLength={30} placeholder="e.g. +91 98765 43210" placeholderTextColor="#91A0AE" /></> : null}
-    {(!registering || selectedHospital || settingUpAdmin) ? <><Text style={s.label}>Email / username</Text><TextInput style={s.input} autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#91A0AE" /><Text style={s.label}>Password</Text><TextInput style={s.input} secureTextEntry value={password} onChangeText={setPassword} placeholder="Enter your password" placeholderTextColor="#91A0AE" />{registering || settingUpAdmin ? <><Text style={s.label}>Confirm password</Text><TextInput style={s.input} secureTextEntry value={confirmPassword} onChangeText={setConfirmPassword} placeholder="Enter your password again" placeholderTextColor="#91A0AE" /></> : null}</> : null}
+    {(!registering || selectedHospital || settingUpAdmin) ? <><Text style={s.label}>Email / username</Text><TextInput style={s.input} autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor="#91A0AE" /><Text style={s.label}>Password</Text><PasswordInput value={password} onChangeText={setPassword} placeholder="Enter your password" visible={showPassword} onToggle={() => setShowPassword((value) => !value)} />{registering || settingUpAdmin ? <><Text style={s.label}>Confirm password</Text><PasswordInput value={confirmPassword} onChangeText={setConfirmPassword} placeholder="Enter your password again" visible={showConfirmPassword} onToggle={() => setShowConfirmPassword((value) => !value)} /></> : null}</> : null}
     {error ? <Text style={s.error}>{error}</Text> : null}
-    {(!registering || !!selectedHospital) ? <Pressable style={[s.button, busy && s.disabled]} onPress={() => void submit()} disabled={busy || (registering && !selectedHospital)}>
+    {(!registering && !settingUpAdmin || !!selectedHospital) ? <Pressable style={[s.button, busy && s.disabled]} onPress={() => void submit()} disabled={busy || ((registering || settingUpAdmin) && !selectedHospital)}>
       <Text style={s.buttonText}>{busy ? (registering || settingUpAdmin ? "Creating account…" : "Signing in…") : settingUpAdmin ? "Create clinic admin" : registering ? "Register" : "Sign in"}</Text>
     </Pressable> : null}
     {!settingUpAdmin && <Pressable onPress={switchMode} disabled={busy} style={s.switchButton}><Text style={s.switchText}>{registering ? "Already have an account? Sign in" : "New patient? Create an account"}</Text></Pressable>}
-    {!registering && !settingUpAdmin ? <Pressable onPress={startAdminSetup} disabled={busy} style={s.switchButton}><Text style={s.switchText}>First time? Set up clinic administrator</Text></Pressable> : null}
-    {!registering && !settingUpAdmin ? <Text style={s.hint}>Sign in with your account, or create a patient account.</Text> : <Text style={s.hint}>{settingUpAdmin ? "Available only before the first clinic user is created. Use a password with at least 10 characters." : "Enter a valid phone number, email, and password with at least 10 characters."}</Text>}
+    {!registering && !settingUpAdmin ? <Text style={s.hint}>Sign in with your account, or create a patient account.</Text> : <Text style={s.hint}>{settingUpAdmin ? "The first administrator account is created for the selected hospital." : "Enter a valid phone number, email, and password with at least 10 characters."}</Text>}
   </View></ScrollView>;
 }
 
@@ -95,6 +98,7 @@ const s = StyleSheet.create({
   sub: { color: "#64748B", marginBottom: 8 },
   label: { fontWeight: "700", color: "#334155" },
   input: { borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 10, padding: 13, color: "#0F172A" },
+  passwordRow: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 10 }, passwordInput: { flex: 1, borderWidth: 0 }, eyeButton: { width: 44, height: 46, alignItems: "center", justifyContent: "center" }, eyeOuter: { width: 18, height: 12, borderWidth: 1.5, borderColor: "#64748B", borderRadius: 9, alignItems: "center", justifyContent: "center" }, eyePupil: { width: 5, height: 5, borderRadius: 3, backgroundColor: "#64748B" }, eyeSlash: { position: "absolute", width: 23, height: 1.5, backgroundColor: "#64748B", transform: [{ rotate: "-42deg" }] },
   button: { backgroundColor: "#1677C8", padding: 15, borderRadius: 10, alignItems: "center", marginTop: 8 },
   disabled: { opacity: 0.65 },
   buttonText: { color: "white", fontWeight: "800" },
@@ -104,3 +108,13 @@ const s = StyleSheet.create({
   error: { color: "#B91C1C", backgroundColor: "#FEF2F2", padding: 10, borderRadius: 8, fontSize: 12 },
   hospitalSection: { gap: 8 }, hospitalHint: { fontSize: 12, color: "#64748B" }, hospitalOption: { borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 10, padding: 12, backgroundColor: "#FFFFFF" }, hospitalSelected: { borderColor: "#1677C8", backgroundColor: "#EFF6FF" }, hospitalDimmed: { opacity: 0.45 }, hospitalName: { color: "#14243A", fontWeight: "800" }, hospitalAddress: { color: "#64748B", fontSize: 12, marginTop: 4 }, selectedBanner: { backgroundColor: "#EFF6FF", padding: 11, borderRadius: 9, flexDirection: "row", justifyContent: "space-between", gap: 8 }, selectedText: { color: "#164E86", fontWeight: "700", flex: 1 }, changeHospital: { color: "#1677C8", fontWeight: "800" }
 });
+
+function PasswordInput({ value, onChangeText, placeholder, visible, onToggle }: { value: string; onChangeText: (value: string) => void; placeholder: string; visible: boolean; onToggle: () => void }) {
+  return <View style={s.passwordRow}>
+    <TextInput style={[s.input, s.passwordInput]} value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor="#91A0AE" secureTextEntry={!visible} autoCapitalize="none" />
+    <Pressable onPress={onToggle} style={s.eyeButton} accessibilityRole="button" accessibilityLabel={visible ? "Hide password" : "Show password"}>
+      <View style={s.eyeOuter}><View style={s.eyePupil} /></View>
+      {visible ? <View style={s.eyeSlash} /> : null}
+    </Pressable>
+  </View>;
+}

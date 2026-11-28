@@ -21,7 +21,10 @@ def list_doctors(db: Session = Depends(get_db),
 @router.get("/clinics")
 def list_hospitals(db: Session = Depends(get_db),
                    actor=Depends(require_roles(Role.PATIENT, Role.SUPER_ADMIN, Role.CLINIC_ADMIN, Role.RECEPTIONIST))):
-    clinics = db.query(Clinic).filter(Clinic.is_active == True).order_by(Clinic.name.asc()).all()
+    clinics_query = db.query(Clinic).filter(Clinic.is_active.is_(True))
+    if actor.role != Role.PATIENT:
+        clinics_query = clinics_query.filter(Clinic.id == actor.clinic_id)
+    clinics = clinics_query.order_by(Clinic.name.asc()).all()
     result = []
     for clinic in clinics:
         doctor_count = db.query(User.id).filter(User.role == Role.DOCTOR, User.clinic_id == clinic.id, User.is_active == True).count()

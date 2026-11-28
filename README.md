@@ -47,11 +47,48 @@ Swagger: http://localhost:8000/docs
 
 The backend creates starter tables on startup. For production, use Alembic migrations rather than `create_all`.
 
-Open the app and choose **First time? Set up clinic administrator** to create
-the first admin account. This setup is available only while the users table is
-empty. After signing in, use **Create user** in the admin workspace to add
-patients, doctors, clinic admins, or receptionists. Patients can also register
-from the sign-in screen.
+Open `/clinic-admin-setup`, select an active hospital that does not yet have an
+administrator, and create its first admin account. Each hospital can claim this setup once. After signing in, use
+**Create user** in the admin workspace to add patients, doctors, clinic admins,
+or receptionists. Patients can also register from the sign-in screen.
+
+For role separation, administrator pages are not linked from the patient sign-in
+screen. Open `/clinic-admin-setup` for first-time hospital setup and
+`/super-admin-login` for Super Admin access.
+
+Admin password recovery uses email. Configure `SMTP_HOST`, `SMTP_PORT`,
+`SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `SMTP_STARTTLS` in
+`backend/.env` for your mail provider, then restart the backend. The recovery
+code expires after 15 minutes. Without SMTP settings, the recovery request
+cannot deliver a code.
+
+## Backend-only Super Admin
+
+Super Admins have no frontend screens or controls. Create the account through
+the deployment seed command after setting `SUPER_ADMIN_NAME`,
+`SUPER_ADMIN_EMAIL`, and a unique `SUPER_ADMIN_PASSWORD` of at least 12
+characters in the backend environment:
+
+```bash
+cd backend
+python -m scripts.seed_super_admin
+```
+
+The separate API is rooted at `/api/super-admin`. Login with
+`POST /api/super-admin/login`; pass its bearer token to the hospital list,
+create, detail, and status endpoints. Hospital create accepts
+`{"hospital_name":"Apollo Hospital"}`. Status updates accept
+`{"status":"ACTIVE"}` or `{"status":"INACTIVE"}`. Hospital creation and
+status changes are recorded in `super_admin_audit_logs`.
+
+Select a hospital in the Super Admin dashboard to view its counts and users,
+and create a hospital administrator or other staff account assigned to that
+hospital. These operations use `GET /api/super-admin/hospitals/{id}/overview`,
+`GET /api/super-admin/hospitals/{id}/users`, and
+`POST /api/super-admin/hospitals/{id}/users` with `full_name`, `email`,
+`password`, and a staff `role` such as `CLINIC_ADMIN` or `DOCTOR`. Existing
+hospital-admin data access is scoped through each user's `clinic_id`, which
+serves as the hospital assignment.
 
 ## 3. Start Expo
 ```bash

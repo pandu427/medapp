@@ -4,7 +4,7 @@ services:
     container_name: medical_postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: medical_db
+      POSTGRES_DB: healthcare_db
       POSTGRES_USER: medical_user
       POSTGRES_PASSWORD: medical_password_change_me
     ports:
@@ -12,7 +12,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U medical_user -d medical_db"]
+      test: ["CMD-SHELL", "pg_isready -U medical_user -d healthcare_db"]
       interval: 5s
       timeout: 5s
       retries: 10

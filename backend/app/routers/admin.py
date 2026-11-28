@@ -1,9 +1,12 @@
 from datetime import datetime, time, timedelta
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func, case
+from io import StringIO
+import csv
 from app.database import get_db
 from app.dependencies import require_roles
 from app.models import User, Role, DoctorProfile, Appointment, AuditLog, Invoice, Clinic
@@ -11,7 +14,7 @@ from app.security import hash_password
 from app.schemas import AppEmail
 
 router = APIRouter(prefix="/admin", tags=["Administration"])
-ADMIN_ROLES = (Role.SUPER_ADMIN, Role.CLINIC_ADMIN)
+ADMIN_ROLES = (Role.CLINIC_ADMIN,)
 
 class ClinicCreate(BaseModel):
     name: str = Field(min_length=2, max_length=180)
@@ -21,11 +24,12 @@ class ClinicCreate(BaseModel):
 def list_clinics(db: Session = Depends(get_db),
                  actor=Depends(require_roles(*ADMIN_ROLES))):
     return [{"id": c.id, "name": c.name, "address": c.address, "is_active": c.is_active}
-            for c in db.query(Clinic).filter(Clinic.is_active == True).order_by(Clinic.name.asc()).all()]
+            for c in db.query(Clinic).filter(Clinic.id == actor.clinic_id,
+                                              Clinic.is_active.is_(True)).order_by(Clinic.name.asc()).all()]
 
 @router.post("/clinics")
 def create_clinic(data: ClinicCreate, db: Session = Depends(get_db),
-                  actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN))):
+                  actor=Depends(require_roles(Role.SUPER_ADMIN))):
     if db.query(Clinic).filter(Clinic.name.ilike(data.name.strip())).first():
         raise HTTPException(409, "Hospital name already exists")
     clinic = Clinic(name=data.name.strip(), address=data.address.strip())
@@ -89,6 +93,33 @@ def revenue_summary(db: Session = Depends(get_db), actor=Depends(require_roles(*
 
     return {"week": totals(week_start), "month": totals(month_start), "year": totals(year_start)}
 
+@router.get("/billing/export")
+def export_billing(month: int | None = None, year: int | None = None,
+                   db: Session = Depends(get_db), actor=Depends(require_roles(*ADMIN_ROLES))):
+    if (month is None) != (year is None):
+        raise HTTPException(422, "Choose both month and year, or leave both empty to download all billing")
+    query = (db.query(Invoice, User.full_name, User.email)
+             .join(User, User.id == Invoice.patient_id)
+             .filter(Invoice.clinic_id == actor.clinic_id))
+    if month is not None and year is not None:
+        if month < 1 or month > 12 or year < 2000 or year > datetime.utcnow().year + 1:
+            raise HTTPException(422, "Choose a valid month and year")
+        start = datetime(year, month, 1)
+        end = datetime(year + (month == 12), 1 if month == 12 else month + 1, 1)
+        query = query.filter(Invoice.created_at >= start, Invoice.created_at < end)
+    rows = query.order_by(Invoice.created_at.desc(), Invoice.id.desc()).all()
+    output = StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["Invoice ID", "Patient name", "Patient email", "Description", "Amount", "Status", "Created at"])
+    for invoice, patient_name, patient_email in rows:
+        writer.writerow([invoice.id, patient_name, patient_email, invoice.description,
+                         f"{invoice.amount:.2f}", invoice.status, invoice.created_at.isoformat()])
+    output.seek(0)
+    period = f"-{year}-{month:02d}" if month is not None and year is not None else "-all"
+    filename = f"patient-billing{period}.csv"
+    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
 @router.get("/audit-logs")
 def audit_logs(limit: int = 20, db: Session = Depends(get_db), actor=Depends(require_roles(*ADMIN_ROLES))):
     limit = max(1, min(limit, 100))
@@ -120,6 +151,10 @@ def create_staff(data: StaffCreate, db: Session = Depends(get_db),
     user = User(full_name=data.full_name, email=data.email.lower(), password_hash=hash_password(data.password),
                 role=role, clinic_id=clinic_id)
     db.add(user); db.flush()
+    if role == Role.CLINIC_ADMIN:
+        clinic = db.query(Clinic).filter(Clinic.id == clinic_id).first()
+        if clinic:
+            clinic.admin_setup_completed = True
     if role == Role.DOCTOR:
         db.add(DoctorProfile(user_id=user.id, specialization=data.specialization))
     db.add(AuditLog(actor_id=actor.id, action="created", entity_type="user", entity_id=user.id))

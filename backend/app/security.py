@@ -16,6 +16,10 @@ def create_access_token(subject: str) -> str:
     expires = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
     return jwt.encode({"sub": subject, "exp": expires}, settings.secret_key, algorithm=ALGORITHM)
 
+def create_super_admin_access_token(subject: str) -> str:
+    expires = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
+    return jwt.encode({"sub": subject, "token_type": "super_admin", "exp": expires}, settings.secret_key, algorithm=ALGORITHM)
+
 def decode_token(token: str):
     try:
         return jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
