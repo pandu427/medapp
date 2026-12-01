@@ -48,7 +48,7 @@ export default function ClinicAdminSetupPage() {
     finally { setBusy(false); }
   }
 
-  return <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
+  return <ScrollView style={{ flex: 1 }} contentContainerStyle={s.page} nestedScrollEnabled showsVerticalScrollIndicator keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
     <View style={s.card}>
       <Text style={s.eyebrow}>HOSPITAL ADMINISTRATION</Text>
       <Text style={s.title}>Set up clinic administrator</Text>

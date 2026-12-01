@@ -120,7 +120,7 @@ export default function PatientDetailPage() {
   const selectedVisit = selectedAppointment
     ? patient.visits.find((visit) => visit.appointment_id === selectedAppointment.id)
     : null;
-  return <ScrollView ref={scrollRef} style={s.page} contentContainerStyle={s.content}>
+  return <ScrollView ref={scrollRef} style={s.page} contentContainerStyle={s.content} nestedScrollEnabled showsVerticalScrollIndicator>
     <Pressable onPress={() => router.back()}><Text style={s.link}>← Back</Text></Pressable>
     <Text style={s.kicker}>PATIENT RECORD</Text><Text style={s.title}>{patient.full_name}</Text><Text style={s.muted}>{patient.email} · {patient.mobile || "No phone recorded"}</Text><View style={s.totalCard}><Text style={s.totalLabel}>TOTAL INVOICED</Text><Text style={s.totalValue}>{totalAmount.toFixed(2)}</Text></View><Pressable disabled={exporting} onPress={() => void exportPdf()} style={s.button}><Text style={s.buttonText}>{exporting ? "Preparing PDF…" : "Generate complete patient PDF"}</Text></Pressable>
     {error ? <Text style={s.error}>{error}</Text> : null}

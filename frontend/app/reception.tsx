@@ -137,7 +137,7 @@ export default function ReceptionPage() {
         <Pressable style={s.navItem} onPress={() => router.push("/appointments")}><Text style={s.navIcon}>▤</Text><Text style={s.navText}>Appointments</Text></Pressable>
         <View style={s.sidebarBottom}><View style={s.avatar}><Text style={s.avatarText}>{(me?.full_name || "RC").split(/\s+/).slice(0, 2).map((part: string) => part[0]).join("").toUpperCase()}</Text></View><View><Text style={s.profileName}>{me?.full_name || "Receptionist"}</Text><Text style={s.profileRole}>Reception desk</Text></View></View>
       </View>}
-      <ScrollView contentContainerStyle={s.content}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={s.content} nestedScrollEnabled showsVerticalScrollIndicator>
         <View style={[s.topbar, compact && s.topbarCompact]}>
           <View><Text style={s.eyebrow}>PATIENT SERVICES</Text><Text style={s.title}>Reception dashboard</Text><Text style={s.subtitle}>Register patients and manage today’s visits.</Text></View>
           <View style={s.topActions}>

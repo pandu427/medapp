@@ -116,7 +116,7 @@ export default function OrdersPage() {
   }
 
   return <View style={s.page}>
-    <ScrollView contentContainerStyle={s.content}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={s.content} nestedScrollEnabled showsVerticalScrollIndicator>
       <View style={s.top}><Pressable onPress={() => router.back()} style={s.back}><Text style={s.backText}>‹  Dashboard</Text></Pressable><View style={s.heading}><Text style={s.kicker}>PATIENT STORE</Text><Text style={s.title}>Medicines & care items</Text><Text style={s.sub}>Select items and quantities, then add your delivery address.</Text></View></View>
       {error ? <Text style={s.error}>{String(error)}</Text> : null}
       {notice ? <Text style={s.success}>{notice}</Text> : null}

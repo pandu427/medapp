@@ -72,7 +72,8 @@ export default function LoginScreen() {
     } finally { setBusy(false); }
   }
 
-  return <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag"><View style={s.panel}>
+  return <ScrollView style={s.scroll} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag" showsVerticalScrollIndicator>
+  <View style={s.panel}>
     <Text style={s.brand}>MEDICAL MANAGEMENT</Text>
     <Text style={s.title}>{settingUpAdmin ? "Set up your clinic" : registering ? "Create your account" : "Welcome back"}</Text>
     <Text style={s.sub}>{settingUpAdmin ? "Create the first clinic administrator account." : registering ? "Register as a patient to access your health dashboard." : "Sign in to your clinic workspace."}</Text>
@@ -91,7 +92,8 @@ export default function LoginScreen() {
 }
 
 const s = StyleSheet.create({
-  page: { flexGrow: 1, backgroundColor: "#F1F5F9", justifyContent: "center", alignItems: "center", padding: 20 },
+  scroll: { flex: 1 },
+  page: { flexGrow: 1, backgroundColor: "#F1F5F9", justifyContent: "center", alignItems: "center", padding: 20, paddingVertical: 24 },
   panel: { width: "100%", maxWidth: 440, backgroundColor: "white", padding: 28, borderRadius: 18, gap: 12 },
   brand: { fontSize: 12, fontWeight: "800", color: "#1677C8", letterSpacing: 1 },
   title: { fontSize: 30, fontWeight: "800", color: "#14243A" },

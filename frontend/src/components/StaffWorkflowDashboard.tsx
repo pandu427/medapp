@@ -111,7 +111,7 @@ export default function StaffWorkflowDashboard({ role }: { role: StaffRole }) {
     return null;
   }
 
-  return <View style={s.page}><ScrollView contentContainerStyle={s.content}>
+  return <View style={s.page}><ScrollView style={{ flex: 1 }} contentContainerStyle={s.content} nestedScrollEnabled showsVerticalScrollIndicator>
     <View style={s.header}>
       <View><Text style={s.kicker}>MEDICAL WORKSPACE · {role}</Text><Text style={s.title}>{config.title}</Text><Text style={s.subtitle}>{config.subtitle}</Text></View>
       <View style={s.headerActions}><Pressable disabled={loading} onPress={() => void load()} style={[s.secondaryButton, loading && s.disabled]}><Text style={s.secondaryText}>{loading ? "Refreshing…" : "↻ Refresh"}</Text></Pressable><Pressable onPress={async () => { await clearAuthToken(); router.replace("/"); }} style={s.secondaryButton}><Text style={s.secondaryText}>Sign out</Text></Pressable></View>

@@ -14,7 +14,11 @@
     },
     "android": {
       "package": "com.medicalmanagement.app",
-      "versionCode": 1
+      "versionCode": 1,
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
     "plugins": [
       "expo-router",
@@ -29,6 +33,14 @@
     ],
     "web": {
       "bundler": "metro"
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "3a6cfae2-7311-4c5b-85b3-f769a4f0db64"
+      }
     }
   }
 }

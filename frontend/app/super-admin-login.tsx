@@ -30,7 +30,7 @@ export default function SuperAdminLoginPage() {
     finally { setBusy(false); }
   }
 
-  return <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
+  return <ScrollView style={{ flex: 1 }} contentContainerStyle={s.page} nestedScrollEnabled showsVerticalScrollIndicator keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
     <View style={s.card}>
       <Text style={s.eyebrow}>MEDICAL MANAGEMENT</Text>
       <Text style={s.title}>Super Admin sign in</Text>

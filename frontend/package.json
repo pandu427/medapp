@@ -7,8 +7,8 @@
     "start": "expo start",
     "start:dev-client": "expo start --dev-client",
     "web": "expo start --web",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "run:android": "expo run:android",
     "run:ios": "expo run:ios",
     "prebuild": "expo prebuild",
@@ -34,9 +34,12 @@
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-native": "0.76.9",
+    "react-native-safe-area-context": "4.12.0",
+    "react-native-screens": "~4.4.0",
     "react-native-web": "~0.19.13"
   },
   "devDependencies": {
+    "@react-native-community/cli": "^21.0.0",
     "@types/react": "~18.3.12",
     "typescript": "~5.3.3"
   }

@@ -110,7 +110,7 @@ function PatientDashboard({ profile, appointments, doctors, error, onRefresh }: 
     finally { setBooking(false); }
   }
 
-  return <ScrollView style={patientStyles.page} contentContainerStyle={patientStyles.content}>
+  return <ScrollView style={patientStyles.page} contentContainerStyle={patientStyles.content} nestedScrollEnabled showsVerticalScrollIndicator>
     <View style={patientStyles.top}><View><Text style={patientStyles.kicker}>MY HEALTH</Text><Text style={patientStyles.title}>Hello, {profile?.full_name || "there"}</Text><Text style={patientStyles.muted}>Your care, appointments, and invoices in one place.</Text></View><Pressable onPress={async () => { await clearAuthToken(); router.replace("/"); }} style={patientStyles.signOut}><Text style={patientStyles.signOutText}>Sign out</Text></Pressable></View>
     {error ? <Text style={patientStyles.error}>{error}</Text> : null}
     <View style={patientStyles.metrics}><PatientMetric label="Appointments" value={appointments.length} /><PatientMetric label="Treatments" value={profile?.visits?.length || 0} /><PatientMetric label="Total invoiced" value={totalAmount.toFixed(2)} /></View>

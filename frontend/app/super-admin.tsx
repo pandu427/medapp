@@ -151,7 +151,7 @@ export default function SuperAdminPage() {
 
   if (authChecking || !token) return <View style={s.authLoading}><ActivityIndicator color="#1769AA" /></View>;
 
-  return <ScrollView contentContainerStyle={s.page}>
+  return <ScrollView style={{ flex: 1 }} contentContainerStyle={s.page} nestedScrollEnabled showsVerticalScrollIndicator>
     <View style={[s.shell, compact && s.shellCompact]}>
       <View style={[s.header, compact && s.headerCompact]}>
         <View><Text style={s.eyebrow}>MEDICAL MANAGEMENT</Text><Text style={s.title}>Hospital network</Text><Text style={s.muted}>Manage hospital registration and access.</Text></View>

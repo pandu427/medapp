@@ -103,7 +103,7 @@ export default function AppointmentsPage() {
       <Pressable style={[s.navItem, s.navActive]}><Text style={s.navIcon}>▤</Text><Text style={s.navActiveText}>Appointments</Text></Pressable>
       <View style={s.sidebarBottom}><View style={s.avatar}><Text style={s.avatarText}>CL</Text></View><View><Text style={s.profileName}>Clinic workspace</Text><Text style={s.profileRole}>Appointment desk</Text></View></View>
     </View>}
-    <ScrollView contentContainerStyle={s.content}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={s.content} nestedScrollEnabled showsVerticalScrollIndicator>
       <View style={[s.topbar, compact && s.topbarCompact]}><View><Text style={s.eyebrow}>CLINIC OPERATIONS</Text><Text style={s.title}>Appointments</Text><Text style={s.subtitle}>Schedule, search, and manage today’s patient visits.</Text></View><View style={s.topActions}>{compact && <Text style={s.brandCompact}>MEDICAL WORKSPACE</Text>}<Pressable onPress={() => router.replace(role === "RECEPTIONIST" ? "/reception" : role === "CLINIC_ADMIN" || role === "SUPER_ADMIN" ? "/admin" : "/dashboard")} style={s.secondaryButton}><Text style={s.secondaryText}>{role === "RECEPTIONIST" ? "← Reception" : "← Back"}</Text></Pressable><Pressable onPress={() => { setShowForm(!showForm); setError(""); }} style={s.addButton}><Text style={s.addText}>{showForm ? "Close" : "+  Book appointment"}</Text></Pressable></View></View>
       {error ? <Banner message={error} tone="error" onClose={() => setError("")} /> : null}{notice ? <Banner message={notice} tone="success" onClose={() => setNotice("")} /> : null}
       <View style={s.metrics}>
