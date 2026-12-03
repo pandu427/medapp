@@ -8,6 +8,7 @@ from app.models import Appointment, AppointmentStatus, Role, User, Visit, AuditL
 from app.schemas import AppointmentCreate, AppointmentOut, ManagedAppointmentCreate, TransitionIn
 from app.realtime import hub
 from app.security import hash_password
+from app.sms import appointment_sms, deliver_sms
 
 router = APIRouter(prefix="/appointments", tags=["Appointments"])
 
@@ -79,6 +80,9 @@ def create_managed_appointment(data: ManagedAppointmentCreate, db: Session = Dep
                               scheduled_at=scheduled_at, reason=data.reason.strip())
     db.add(appointment); db.flush()
     db.add(AuditLog(actor_id=user.id, action="scheduled", entity_type="appointment", entity_id=appointment.id))
+    messages = appointment_sms(db, appointment, patient, doctor, created_by=user.id)
+    for message in messages:
+        deliver_sms(message, db)
     db.commit(); db.refresh(appointment)
     return {"id": appointment.id, "patient_id": patient.id, "patient_name": patient.full_name,
             "doctor_id": doctor.id, "doctor_name": doctor.full_name,
@@ -126,7 +130,11 @@ def book(data: AppointmentCreate, db: Session = Depends(get_db), user=Depends(ge
     ensure_slot_available(db, doctor.clinic_id, doctor.id, scheduled_at)
     appointment = Appointment(patient_id=user.id, doctor_id=doctor.id,
         scheduled_at=scheduled_at, reason=data.reason, clinic_id=doctor.clinic_id)
-    db.add(appointment); db.commit(); db.refresh(appointment)
+    db.add(appointment); db.flush()
+    messages = appointment_sms(db, appointment, user, doctor)
+    for message in messages:
+        deliver_sms(message, db)
+    db.commit(); db.refresh(appointment)
     return appointment
 
 @router.get("", response_model=list[AppointmentOut])
@@ -173,6 +181,13 @@ async def transition(appointment_id: int, data: TransitionIn, db: Session = Depe
         db.add(visit); db.flush()
     elif visit is None:
         visit = db.query(Visit).filter_by(appointment_id=appointment.id).first()
+    patient = db.query(User).filter_by(id=appointment.patient_id).first()
+    doctor = db.query(User).filter_by(id=appointment.doctor_id).first()
+    messages = appointment_sms(db, appointment, patient, doctor,
+        event_type="APPOINTMENT_UPDATED", created_by=user.id,
+        update_label=f"status changed to {appointment.status.value.replace('_', ' ').lower()}")
+    for message in messages:
+        deliver_sms(message, db)
     db.commit(); db.refresh(appointment)
     await hub.broadcast(user.clinic_id, {"event": "appointment_updated", "appointment_id": appointment.id, "status": appointment.status.value})
     return {"id": appointment.id, "patient_id": appointment.patient_id, "doctor_id": appointment.doctor_id,

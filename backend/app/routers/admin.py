@@ -42,6 +42,7 @@ class StaffCreate(BaseModel):
     password: str = Field(min_length=10)
     role: str
     specialization: str = "General Medicine"
+    mobile: str = Field(default="", max_length=30)
     clinic_id: int | None = None
 
 class UserStatusUpdate(BaseModel):
@@ -156,7 +157,7 @@ def create_staff(data: StaffCreate, db: Session = Depends(get_db),
         if clinic:
             clinic.admin_setup_completed = True
     if role == Role.DOCTOR:
-        db.add(DoctorProfile(user_id=user.id, specialization=data.specialization))
+        db.add(DoctorProfile(user_id=user.id, specialization=data.specialization, mobile=data.mobile.strip()))
     db.add(AuditLog(actor_id=actor.id, action="created", entity_type="user", entity_id=user.id))
     try:
         db.commit()

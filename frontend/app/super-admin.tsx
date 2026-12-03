@@ -8,6 +8,7 @@ type Hospital = {
   id: number;
   hospital_name: string;
   hospital_code: string;
+  location?: string;
   status: "ACTIVE" | "INACTIVE";
   created_at?: string | null;
   updated_at?: string | null;
@@ -29,6 +30,7 @@ export default function SuperAdminPage() {
   const [token, setToken] = useState<string | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [hospitalName, setHospitalName] = useState("");
+  const [hospitalLocation, setHospitalLocation] = useState("");
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
   const [selected, setSelected] = useState<Hospital | null>(null);
   const [overview, setOverview] = useState<HospitalOverview | null>(null);
@@ -76,9 +78,10 @@ export default function SuperAdminPage() {
     if (!token) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      const response = await api.post("/api/super-admin/hospitals", { hospital_name: name }, requestConfig(token));
+      const response = await api.post("/api/super-admin/hospitals", { hospital_name: name, location: hospitalLocation.trim() }, requestConfig(token));
       const hospital = response.data.data as Hospital;
       setHospitalName("");
+      setHospitalLocation("");
       setNotice(`${hospital.hospital_name} was registered successfully.`);
       await loadHospitals(token);
       await openDetails(hospital);
@@ -168,7 +171,7 @@ export default function SuperAdminPage() {
         <View style={[s.panel, s.listPanel, compact && s.panelWide]}>
           <View style={s.panelHeading}><View><Text style={s.panelTitle}>Registered hospitals</Text><Text style={s.muted}>Select a hospital to view its details.</Text></View><Pressable onPress={() => token && void loadHospitals(token)}><Text style={s.link}>Refresh</Text></Pressable></View>
           {loading ? <ActivityIndicator color="#1769AA" style={s.loader} /> : hospitals.length === 0 ? <Text style={s.empty}>No hospitals registered yet.</Text> : hospitals.map((hospital) => <Pressable key={hospital.id} onPress={() => void openDetails(hospital)} style={[s.hospitalRow, selected?.id === hospital.id && s.hospitalRowSelected]}>
-            <View style={s.hospitalInfo}><Text style={s.hospitalName}>{hospital.hospital_name}</Text><Text style={s.hospitalCode}>{hospital.hospital_code}</Text></View>
+            <View style={s.hospitalInfo}><Text style={s.hospitalName}>{hospital.hospital_name}</Text><Text style={s.hospitalCode}>{hospital.hospital_code}</Text><Text style={s.hospitalLocation}>Location: {hospital.location || "Not provided"}</Text></View>
             <View style={[s.badge, hospital.status === "ACTIVE" ? s.activeBadge : s.inactiveBadge]}><Text style={[s.badgeText, hospital.status === "ACTIVE" ? s.activeText : s.inactiveText]}>{hospital.status}</Text></View>
           </Pressable>)}
         </View>
@@ -179,6 +182,8 @@ export default function SuperAdminPage() {
             <Text style={s.muted}>New hospitals are active immediately.</Text>
             <Text style={s.label}>Hospital name</Text>
             <TextInput style={s.input} value={hospitalName} onChangeText={setHospitalName} placeholder="e.g. Apollo Hospital" placeholderTextColor="#8B98A8" onSubmitEditing={() => void registerHospital()} />
+            <Text style={s.label}>Location</Text>
+            <TextInput style={s.input} value={hospitalLocation} onChangeText={setHospitalLocation} placeholder="City, state or full address" placeholderTextColor="#8B98A8" maxLength={255} returnKeyType="done" onSubmitEditing={() => void registerHospital()} />
             <Pressable style={[s.primaryButton, busy && s.disabled]} onPress={() => void registerHospital()} disabled={busy}>
               <Text style={s.primaryButtonText}>{busy ? "Please wait…" : "Register hospital"}</Text>
             </Pressable>
@@ -187,6 +192,7 @@ export default function SuperAdminPage() {
             <Text style={s.panelTitle}>Hospital details</Text>
             <Text style={s.detailName}>{selected.hospital_name}</Text>
             <Detail label="Hospital code" value={selected.hospital_code} />
+            <Detail label="Location" value={selected.location || "Not provided"} />
             <Detail label="Status" value={selected.status} />
             <Detail label="Registered" value={selected.created_at ? new Date(selected.created_at).toLocaleDateString() : "—"} />
             <Pressable style={[s.secondaryButton, selected.status === "ACTIVE" && s.dangerButton]} onPress={() => void toggleStatus(selected)} disabled={busy}>
@@ -271,6 +277,7 @@ const s = StyleSheet.create({
   hospitalInfo: { flex: 1 },
   hospitalName: { color: "#1D314A", fontWeight: "800", fontSize: 14 },
   hospitalCode: { color: "#7B8999", fontSize: 11, marginTop: 4 },
+  hospitalLocation: { color: "#52677F", fontSize: 11, marginTop: 4 },
   badge: { borderRadius: 99, paddingHorizontal: 9, paddingVertical: 5 },
   activeBadge: { backgroundColor: "#E8F7EE" },
   inactiveBadge: { backgroundColor: "#FFF1E8" },

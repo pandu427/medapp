@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     ai_api_key: str = ""
     ai_model: str = ""
     ai_base_url: str = "https://api.openai.com/v1"
+    sms_enabled: bool = False
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_from_number: str = ""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

@@ -2,8 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import get_current_user, require_roles
-from app.models import User, PatientProfile, Role, Appointment, Visit, Vital, Consultation, Prescription, Investigation, Invoice, Clinic
-from app.schemas import PatientCreate
+from app.models import User, PatientProfile, Role, Appointment, Visit, Vital, Consultation, Prescription, Investigation, Invoice, Clinic, AuditLog
+from app.schemas import PatientCreate, PatientUpdate
 from app.security import hash_password
 
 router = APIRouter(prefix="/patients", tags=["Patients"])
@@ -100,6 +100,39 @@ def patient_detail(patient_id: int, db: Session = Depends(get_db),
         "visits": visit_rows,
         "invoices": [{"id": i.id, "appointment_id": i.appointment_id, "description": i.description,
             "amount": i.amount, "status": i.status, "created_at": i.created_at.isoformat()} for i in db.query(Invoice).filter_by(patient_id=patient.id, clinic_id=actor.clinic_id).order_by(Invoice.created_at.desc()).all()]}
+
+@router.patch("/{patient_id:int}")
+def update_patient(patient_id: int, data: PatientUpdate, db: Session = Depends(get_db),
+                   actor=Depends(require_roles(Role.CLINIC_ADMIN, Role.RECEPTIONIST))):
+    patient = db.query(User).filter_by(id=patient_id, clinic_id=actor.clinic_id, role=Role.PATIENT).first()
+    if not patient:
+        raise HTTPException(404, "Patient not found")
+    changes = data.model_dump(exclude_unset=True)
+    if "full_name" in changes and changes["full_name"] is not None:
+        patient.full_name = changes["full_name"].strip()
+        if not patient.full_name:
+            raise HTTPException(422, "Patient name cannot be blank")
+    if "email" in changes and changes["email"]:
+        email = changes["email"].strip().lower()
+        duplicate = db.query(User.id).filter(User.email == email, User.id != patient.id).first()
+        if duplicate:
+            raise HTTPException(409, "Email is already used by another account")
+        patient.email = email
+    profile = db.query(PatientProfile).filter_by(user_id=patient.id).first()
+    if not profile:
+        profile = PatientProfile(user_id=patient.id)
+        db.add(profile)
+    for field in ("mobile", "age", "blood_group", "systolic_bp", "diastolic_bp", "height_cm", "weight_kg"):
+        if field in changes:
+            value = changes[field]
+            setattr(profile, field, value.strip() if field in ("mobile", "blood_group") and value else value)
+    db.add(AuditLog(actor_id=actor.id, action="updated", entity_type="patient", entity_id=patient.id))
+    db.commit(); db.refresh(patient); db.refresh(profile)
+    bmi = round(profile.weight_kg / ((profile.height_cm / 100) ** 2), 2) if profile.height_cm and profile.weight_kg else None
+    return {"id": patient.id, "full_name": patient.full_name, "email": patient.email,
+            "mobile": profile.mobile, "age": profile.age, "blood_group": profile.blood_group,
+            "systolic_bp": profile.systolic_bp, "diastolic_bp": profile.diastolic_bp,
+            "height_cm": profile.height_cm, "weight_kg": profile.weight_kg, "bmi": bmi}
 
 @router.post("/{patient_id:int}/invoices")
 def create_invoice(patient_id: int, data: dict, db: Session = Depends(get_db),

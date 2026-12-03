@@ -103,6 +103,37 @@ npx expo start
 - Android emulator commonly uses `http://10.0.2.2:8000`.
 - iOS simulator can use `http://localhost:8000`.
 
+## 4. Build and run Android in Android Studio
+
+The Android native project is in `frontend/android`. Install Android Studio with
+the Android SDK, Android SDK Platform Tools, and an Android emulator image. Use
+a JDK supported by the project's Gradle Android plugin (JDK 17 is recommended).
+
+1. Start the backend using the instructions above. For an Android emulator, the
+   app reaches the host computer at `http://10.0.2.2:8000`; on a physical phone,
+   use the computer's LAN IP instead.
+2. From `frontend`, copy `.env.example` to `.env` if needed and set
+   `EXPO_PUBLIC_API_URL` to the matching backend URL. For example:
+   `EXPO_PUBLIC_API_URL=http://10.0.2.2:8000` for the standard emulator.
+3. Open Android Studio, choose **Open**, and select `frontend/android`. Let Gradle
+   sync, select an emulator or connected device, then click **Run** for the
+   `app` configuration.
+4. To build a debug APK from a terminal, run from `frontend/android`:
+
+   ```bash
+   ./gradlew assembleDebug
+   ```
+
+   The APK is written to
+   `frontend/android/app/build/outputs/apk/debug/app-debug.apk`. Install it on an
+   attached device with `./gradlew installDebug` or use Android Studio's Run
+   button.
+
+For JavaScript changes, keep Expo's Metro bundler running from `frontend` with
+`npx expo start --dev-client`. The Android app uses this development server when
+running a debug build. A release build needs a production API URL and a release
+signing key; the checked-in debug signing setup is only for local development.
+
 ## API overview
 - `POST /api/v1/auth/login`
 - `POST /api/v1/auth/setup-admin` (first account only)

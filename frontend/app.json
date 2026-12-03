@@ -18,7 +18,11 @@
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
-      ]
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/medical-app-icon.png",
+        "backgroundColor": "#092F38"
+      }
     },
     "plugins": [
       "expo-router",
@@ -41,6 +45,7 @@
       "eas": {
         "projectId": "3a6cfae2-7311-4c5b-85b3-f769a4f0db64"
       }
-    }
+    },
+    "icon": "./assets/medical-app-icon.png"
   }
 }

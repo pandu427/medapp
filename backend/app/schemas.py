@@ -64,6 +64,17 @@ class PatientCreate(BaseModel):
     height_cm: float | None = None
     weight_kg: float | None = None
 
+class PatientUpdate(BaseModel):
+    full_name: str | None = Field(default=None, min_length=1, max_length=160)
+    email: AppEmail | None = None
+    mobile: str | None = Field(default=None, max_length=30)
+    age: int | None = Field(default=None, ge=1, le=130)
+    blood_group: str | None = Field(default=None, max_length=8)
+    systolic_bp: int | None = Field(default=None, ge=1, le=350)
+    diastolic_bp: int | None = Field(default=None, ge=1, le=250)
+    height_cm: float | None = Field(default=None, gt=0, le=300)
+    weight_kg: float | None = Field(default=None, gt=0, le=700)
+
 class AppointmentCreate(BaseModel):
     clinic_id: int | None = None
     doctor_id: int

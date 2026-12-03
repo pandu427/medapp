@@ -13,6 +13,8 @@ type DeliveryStaff = { id: number; name: string; email: string };
 type ClinicProduct = { id: string; name: string; category: string; description: string; price: number; active: boolean };
 type Activity = { id: number; actor: string; action: string; entity_type: string; entity_id: number; created_at: string };
 type CurrentUser = { full_name: string; role: string; clinic_name?: string };
+type SmsRecord = { id: number; recipient: string; recipient_name: string; audience: string; body: string; event_type: string; status: string; error: string; created_at: string };
+type SmsUsage = { total: number; sent: number; queued: number; failed: number; credits_remaining: number | null };
 const nextOrderStatuses: Record<string, string[]> = { PLACED: ["CONFIRMED", "CANCELLED"], CONFIRMED: ["PREPARING", "CANCELLED"], PREPARING: ["OUT_FOR_DELIVERY", "CANCELLED"], OUT_FOR_DELIVERY: ["DELIVERED"], DELIVERED: [], CANCELLED: [] };
 const roles = ["PATIENT", "CLINIC_ADMIN", "DOCTOR", "RECEPTIONIST", "SCANNING", "LABORATORY", "DELIVERY"];
 const roleFilters = ["CLINIC_ADMIN", "DOCTOR", "RECEPTIONIST", "SCANNING", "LABORATORY", "DELIVERY", "PATIENT"];
@@ -90,10 +92,17 @@ export default function AdminPage() {
   const [specializationSearch, setSpecializationSearch] = useState("General Medicine");
   const [showSpecializations, setShowSpecializations] = useState(false);
   const [patientMobile, setPatientMobile] = useState("");
+  const [doctorMobile, setDoctorMobile] = useState("");
   const [patientAge, setPatientAge] = useState("");
   const [patientBloodGroup, setPatientBloodGroup] = useState("");
   const [patientSystolic, setPatientSystolic] = useState("");
   const [patientDiastolic, setPatientDiastolic] = useState("");
+  const [smsItems, setSmsItems] = useState<SmsRecord[]>([]);
+  const [smsUsage, setSmsUsage] = useState<SmsUsage | null>(null);
+  const [smsRecipient, setSmsRecipient] = useState("");
+  const [smsRecipientName, setSmsRecipientName] = useState("");
+  const [smsBody, setSmsBody] = useState("");
+  const [sendingSms, setSendingSms] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -106,10 +115,10 @@ export default function AdminPage() {
         router.replace(me.data.role === "RECEPTIONIST" ? "/reception" : "/dashboard");
         return;
       }
-      const [summary, staff, logs, patients, billing, clinicOrders, products, deliveryPeople] = await Promise.all([
-        api.get("/api/v1/admin/overview"), api.get("/api/v1/admin/users"), api.get("/api/v1/admin/audit-logs"), api.get("/api/v1/patients/directory"), api.get("/api/v1/admin/revenue"), api.get("/api/v1/orders/admin", { params: { page: orderPage, page_size: orderPageSize } }), api.get("/api/v1/orders/admin/products"), api.get("/api/v1/orders/delivery-staff")
+      const [summary, staff, logs, patients, billing, clinicOrders, products, deliveryPeople, sms] = await Promise.all([
+        api.get("/api/v1/admin/overview"), api.get("/api/v1/admin/users"), api.get("/api/v1/admin/audit-logs"), api.get("/api/v1/patients/directory"), api.get("/api/v1/admin/revenue"), api.get("/api/v1/orders/admin", { params: { page: orderPage, page_size: orderPageSize } }), api.get("/api/v1/orders/admin/products"), api.get("/api/v1/orders/delivery-staff"), api.get("/api/v1/sms")
       ]);
-      setOverview(summary.data); setUsers(staff.data); setPatientUsers(patients.data); setActivity(logs.data); setCurrentUser(me.data); setRevenue(billing.data); setOrders(clinicOrders.data.items); setOrderTotal(clinicOrders.data.total); setCatalogProducts(products.data); setDeliveryStaff(deliveryPeople.data);
+      setOverview(summary.data); setUsers(staff.data); setPatientUsers(patients.data); setActivity(logs.data); setCurrentUser(me.data); setRevenue(billing.data); setOrders(clinicOrders.data.items); setOrderTotal(clinicOrders.data.total); setCatalogProducts(products.data); setDeliveryStaff(deliveryPeople.data); setSmsItems(sms.data.items); setSmsUsage(sms.data.usage);
     } catch (e: any) {
       if (e?.response?.status === 401) router.replace("/");
       else setError(apiError(e, "We couldn’t load the admin workspace. Check that you have admin access."));
@@ -165,9 +174,9 @@ export default function AdminPage() {
           diastolic_bp: patientDiastolic ? Number(patientDiastolic) : null,
         });
       } else {
-        await api.post("/api/v1/admin/staff", { ...account, role: newRole, specialization });
+        await api.post("/api/v1/admin/staff", { ...account, role: newRole, specialization, mobile: doctorMobile.trim() });
       }
-      setName(""); setEmail(""); setPassword(""); setPatientMobile(""); setPatientAge("");
+      setName(""); setEmail(""); setPassword(""); setPatientMobile(""); setDoctorMobile(""); setPatientAge("");
       setSpecialization("General Medicine"); setSpecializationSearch("General Medicine"); setShowSpecializations(false);
       setPatientBloodGroup(""); setPatientSystolic(""); setPatientDiastolic(""); setShowForm(false);
       setNotice(newRole === "PATIENT" ? "Patient account created successfully." : "Team member added successfully."); await load();
@@ -233,6 +242,19 @@ export default function AdminPage() {
     finally { setSavingProduct(false); }
   }
 
+  async function sendSms() {
+    if (!/^\+?[1-9]\d{6,14}$/.test(smsRecipient.replace(/[\s()-]/g, "")) || !smsBody.trim()) {
+      setError("Enter a valid phone number with country code and a message."); return;
+    }
+    setSendingSms(true); setError(""); setNotice("");
+    try {
+      await api.post("/api/v1/sms/send", { recipient: smsRecipient.replace(/[\s()-]/g, ""), recipient_name: smsRecipientName.trim(), body: smsBody.trim() });
+      setSmsRecipient(""); setSmsRecipientName(""); setSmsBody("");
+      setNotice("SMS request recorded. Delivery status is shown below."); await load();
+    } catch (e: any) { setError(apiError(e, "Could not send this SMS.")); }
+    finally { setSendingSms(false); }
+  }
+
   return <View style={s.page}>
     <View style={[s.shell, compact && s.shellCompact]}>
       {!compact && <View style={s.sidebar}>
@@ -246,9 +268,9 @@ export default function AdminPage() {
         <View style={s.sidebarBottom}><View style={s.avatar}><Text style={s.avatarText}>{(currentUser?.full_name || "AD").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</Text></View><View><Text style={s.profileName}>{currentUser?.full_name || "Administrator"}</Text><Text style={s.profileRole}>{titleCase(currentUser?.role || "Clinic Admin")}</Text></View></View>
       </View>}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={s.content} nestedScrollEnabled showsVerticalScrollIndicator>
-          <View style={[s.topbar, compact && s.topbarCompact]}>
-          <View><Text style={s.eyebrow}>{new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" }).toUpperCase()}</Text><Text style={s.pageTitle}>Admin overview</Text></View>
-          <View style={s.topActions}>{compact && <Text style={s.brandCompact}>MEDICAL WORKSPACE</Text>}<Pressable onPress={() => router.replace("/dashboard")} style={s.ghostButton}><Text style={s.ghostText}>← Dashboard</Text></Pressable><Pressable onPress={async () => { await clearAuthToken(); router.replace("/"); }} style={s.logout}><Text style={s.logoutText}>Sign out</Text></Pressable></View>
+          <View style={[s.topbar, { flexWrap: "nowrap" }]}>
+          <View style={{ flex: 1, minWidth: 0 }}><Text style={s.eyebrow}>{new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" }).toUpperCase()}</Text><Text style={s.pageTitle}>Admin overview</Text></View>
+          <Pressable onPress={async () => { await clearAuthToken(); router.replace("/"); }} style={s.logout}><Text style={s.logoutText}>Sign out</Text></Pressable>
         </View>
 
         {error ? <View style={s.errorBanner}><Text style={s.errorText}>{String(error)}</Text><Pressable onPress={() => setError("")}><Text style={s.dismiss}>×</Text></Pressable></View> : null}
@@ -263,6 +285,12 @@ export default function AdminPage() {
             <Metric label="Registered patients" value={overview?.patients ?? 0} note="Across your clinic" icon="♡" tone="blue" />
             <Metric label="Active team" value={overview?.active_staff ?? 0} note="Staff with access" icon="♙" tone="purple" />
             <Metric label="All appointments" value={overview?.appointments_total ?? 0} note={`${overview?.inactive_users ?? 0} inactive accounts`} icon="◷" tone="amber" />
+          </View>
+
+          <View style={s.panel}><View style={[s.panelHead, { flexDirection: "row", alignItems: "flex-start" }]}><View style={{ flex: 1, minWidth: 0 }}><Text style={s.panelTitle}>SMS notifications</Text><Text style={s.panelSub}>Appointment alerts and manual messages · {smsUsage?.sent ?? 0} sent · {smsUsage?.queued ?? 0} queued · {smsUsage?.failed ?? 0} failed</Text></View><Pressable onPress={() => void load()} style={[s.refresh, { flexShrink: 0 }]}><Text style={s.refreshText}>↻ Refresh</Text></Pressable></View>
+            <Text style={s.fieldLabel}>SEND A MANUAL MESSAGE</Text><View style={[s.formRow, compact && s.formRowCompact]}><TextInput value={smsRecipientName} onChangeText={setSmsRecipientName} placeholder="Recipient name" style={[s.input, { flex: 1 }]} /><TextInput value={smsRecipient} onChangeText={setSmsRecipient} placeholder="Phone with country code, e.g. +919876543210" keyboardType="phone-pad" style={[s.input, { flex: 1 }]} /></View><TextInput value={smsBody} onChangeText={setSmsBody} placeholder="Message" multiline maxLength={1600} style={[s.input, { minHeight: 84, textAlignVertical: "top", marginTop: 10 }]} /><Pressable disabled={sendingSms} onPress={() => void sendSms()} style={[s.submitButton, sendingSms && s.buttonDisabled]}><Text style={s.primaryButtonText}>{sendingSms ? "Sending…" : "Send SMS"}</Text></Pressable>
+            {smsItems.length ? smsItems.slice(0, 8).map((item) => <View key={item.id} style={s.orderAdminRow}><View style={s.orderAdminTop}><Text style={s.userName}>{item.recipient_name || item.recipient} · {titleCase(item.status)}</Text><Text style={s.panelSub}>{new Date(item.created_at).toLocaleString()}</Text></View><Text style={s.orderAdminAddress}>{item.body}</Text>{item.error ? <Text style={s.cancelOrderText}>{item.error}</Text> : null}</View>) : <Text style={s.panelSub}>No SMS messages yet. Automated appointment messages appear here when recipient phone numbers are available.</Text>}
+            <Text style={s.panelSub}>Provider credits: {smsUsage?.credits_remaining == null ? "Not reported by the configured SMS provider" : smsUsage.credits_remaining}</Text>
           </View>
 
           <View style={s.panel}><View style={s.panelHead}><View><Text style={s.panelTitle}>All patient billing</Text><Text style={s.panelSub}>Choose a month and year to download those invoices</Text></View><View style={s.billingActions}>{Platform.OS === "web" ? <><Pressable disabled={downloadingBilling} onPress={() => void downloadBilling(true)} style={[s.refresh, downloadingBilling && s.buttonDisabled]}><Text style={s.refreshText}>{downloadingBilling ? "Preparing…" : "↓ Download selected period"}</Text></Pressable><Pressable disabled={downloadingBilling} onPress={() => void downloadBilling(false)} style={[s.refresh, downloadingBilling && s.buttonDisabled]}><Text style={s.refreshText}>Download all</Text></Pressable></> : null}<Pressable disabled={loading} onPress={() => void load()} style={[s.refresh, loading && s.buttonDisabled]}>{loading && <ActivityIndicator size="small" color="#147D72" />}<Text style={s.refreshText}>{loading ? "Refreshing…" : "↻ Refresh"}</Text></Pressable></View></View><View style={s.billingPeriod}><Text style={s.fieldLabel}>MONTH</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.monthChoices}>{billingMonths.map((month, index) => <Pressable key={month} onPress={() => setBillingMonth(String(index + 1))} style={[s.monthChoice, Number(billingMonth) === index + 1 && s.monthChoiceSelected]}><Text style={[s.monthChoiceText, Number(billingMonth) === index + 1 && s.monthChoiceTextSelected]}>{month.slice(0, 3)}</Text></Pressable>)}</ScrollView><View style={s.yearField}><Text style={s.fieldLabel}>YEAR</Text><TextInput value={billingYear} onChangeText={setBillingYear} keyboardType="numeric" maxLength={4} placeholder="YYYY" style={s.yearInput} /></View></View><View style={[s.stats, compact && s.statsCompact]}><Metric label="This week billed" value={formatAmount(revenue?.week.billed_amount ?? 0)} note={`${revenue?.week.invoice_count ?? 0} invoices · ${revenue?.week.patient_count ?? 0} patients`} icon="◷" tone="teal" /><Metric label="This month billed" value={formatAmount(revenue?.month.billed_amount ?? 0)} note={`${revenue?.month.invoice_count ?? 0} invoices · ${revenue?.month.patient_count ?? 0} patients`} icon="▤" tone="blue" /><Metric label="This year billed" value={formatAmount(revenue?.year.billed_amount ?? 0)} note={`${revenue?.year.invoice_count ?? 0} invoices · ${revenue?.year.patient_count ?? 0} patients`} icon="Σ" tone="purple" /></View></View>
@@ -294,6 +322,7 @@ export default function AdminPage() {
                     <View style={s.formField}><Text style={s.fieldLabel}>ROLE</Text><View style={s.roleChoices}>{roles.map((role) => <Pressable key={role} onPress={() => setNewRole(role)} style={[s.choice, newRole === role && s.choiceSelected]}><Text style={[s.choiceText, newRole === role && s.choiceTextSelected]}>{titleCase(role)}</Text></Pressable>)}</View></View>
                   </View>
                   {newRole === "DOCTOR" && <View style={s.formField}><Text style={s.fieldLabel}>SPECIALIZATION</Text><TextInput value={specializationSearch} onFocus={() => setShowSpecializations(true)} onChangeText={(value) => { setSpecializationSearch(value); setSpecialization(value); setShowSpecializations(true); }} placeholder="Search or type a specialization" placeholderTextColor="#94A3B8" style={s.input} />{showSpecializations && <ScrollView style={s.specializationOptions} nestedScrollEnabled keyboardShouldPersistTaps="handled">{specializations.filter((item) => item.toLowerCase().includes(specializationSearch.trim().toLowerCase())).map((item) => <Pressable key={item} onPress={() => { setSpecialization(item); setSpecializationSearch(item); setShowSpecializations(false); }} style={s.specializationOption}><Text style={[s.specializationOptionText, specialization === item && s.specializationOptionSelected]}>{item}</Text></Pressable>)}{specializationSearch.trim() && !specializations.some((item) => item.toLowerCase() === specializationSearch.trim().toLowerCase()) ? <Text style={s.specializationCustomHint}>Custom specialization will be saved: {specializationSearch.trim()}</Text> : null}</ScrollView>}</View>}
+                  {newRole === "DOCTOR" && <View style={s.formField}><Text style={s.fieldLabel}>DOCTOR PHONE (SMS OPTIONAL)</Text><TextInput value={doctorMobile} onChangeText={setDoctorMobile} placeholder="Include country code, e.g. +919876543210" keyboardType="phone-pad" placeholderTextColor="#94A3B8" style={s.input} /></View>}
                   {newRole === "PATIENT" && <>
                     <View style={[s.formRow, compact && s.formRowCompact]}><Field label="PHONE (OPTIONAL)" value={patientMobile} onChangeText={setPatientMobile} placeholder="Patient phone number" /><Field label="AGE (OPTIONAL)" value={patientAge} onChangeText={setPatientAge} placeholder="Age in years" keyboardType="numeric" /></View>
                     <View style={[s.formRow, compact && s.formRowCompact]}><Field label="BLOOD GROUP (OPTIONAL)" value={patientBloodGroup} onChangeText={setPatientBloodGroup} placeholder="A+, O-, B+" /><Field label="SYSTOLIC BP" value={patientSystolic} onChangeText={setPatientSystolic} placeholder="120" keyboardType="numeric" /><Field label="DIASTOLIC BP" value={patientDiastolic} onChangeText={setPatientDiastolic} placeholder="80" keyboardType="numeric" /></View>

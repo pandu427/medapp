@@ -15,6 +15,9 @@ export default function PatientDetailPage() {
   const { id, appointment } = useLocalSearchParams<{ id: string; appointment?: string }>();
   const [patient, setPatient] = useState<Patient | null>(null);
   const [currentUser, setCurrentUser] = useState<any>(null);
+  const [editingPatient, setEditingPatient] = useState(false);
+  const [patientDraft, setPatientDraft] = useState({ full_name: "", email: "", mobile: "", age: "", blood_group: "", systolic_bp: "", diastolic_bp: "", height_cm: "", weight_kg: "" });
+  const [savedNotice, setSavedNotice] = useState("");
   const [invoiceDrafts, setInvoiceDrafts] = useState<Record<number, { amount: string; description: string }>>({});
   const [patientCharge, setPatientCharge] = useState({ amount: "", description: "Patient charge" });
   const [error, setError] = useState("");
@@ -42,6 +45,35 @@ export default function PatientDetailPage() {
     finally { setLoading(false); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  function beginPatientEdit() {
+    if (!patient) return;
+    setPatientDraft({ full_name: patient.full_name || "", email: patient.email || "", mobile: patient.mobile || "",
+      age: patient.age == null ? "" : String(patient.age), blood_group: patient.blood_group || "",
+      systolic_bp: patient.systolic_bp == null ? "" : String(patient.systolic_bp),
+      diastolic_bp: patient.diastolic_bp == null ? "" : String(patient.diastolic_bp),
+      height_cm: patient.height_cm == null ? "" : String(patient.height_cm),
+      weight_kg: patient.weight_kg == null ? "" : String(patient.weight_kg) });
+    setError(""); setSavedNotice(""); setEditingPatient(true);
+  }
+  async function savePatientDetails() {
+    if (!patientDraft.full_name.trim()) { setError("Patient name is required."); return; }
+    const numericValue = (value: string) => value.trim() ? Number(value) : null;
+    const age = numericValue(patientDraft.age);
+    if (age !== null && (!Number.isInteger(age) || age < 1 || age > 130)) { setError("Enter a valid age between 1 and 130."); return; }
+    setSaving(true); setError(""); setSavedNotice("");
+    try {
+      const payload: Record<string, any> = {
+        full_name: patientDraft.full_name.trim(), mobile: patientDraft.mobile.trim(),
+        age, blood_group: patientDraft.blood_group.trim() || null,
+        systolic_bp: numericValue(patientDraft.systolic_bp), diastolic_bp: numericValue(patientDraft.diastolic_bp),
+        height_cm: numericValue(patientDraft.height_cm), weight_kg: numericValue(patientDraft.weight_kg),
+      };
+      if (!patient?.email.endsWith("@guest.invalid")) payload.email = patientDraft.email.trim();
+      await api.patch(`/api/v1/patients/${id}`, payload);
+      setEditingPatient(false); setSavedNotice("Patient details updated successfully."); await load();
+    } catch (e: any) { setError(e?.response?.data?.detail || "Unable to update patient details."); }
+    finally { setSaving(false); }
+  }
   const treatmentName = (visit: any) => visit.consultation?.diagnosis?.trim() || patient?.appointments.find((appointment) => appointment.id === visit.appointment_id)?.reason?.trim() || "Consultation";
   async function createInvoice(visitId?: number) {
     const draft = visitId ? invoiceDrafts[visitId] : undefined;
@@ -112,6 +144,7 @@ export default function PatientDetailPage() {
   if (!patient) return <View style={s.center}><Text style={s.title}>Patient unavailable</Text><Text style={s.error}>{error}</Text><Pressable onPress={() => router.back()}><Text style={s.link}>Go back</Text></Pressable></View>;
   const totalAmount = patient.invoices.reduce((total, invoice) => total + Number(invoice.amount || 0), 0);
   const isDoctor = currentUser?.role === "DOCTOR";
+  const canEditPatient = currentUser?.role === "CLINIC_ADMIN" || currentUser?.role === "RECEPTIONIST";
   const eligibleAppointments = isDoctor ? patient.appointments.filter((item) => item.doctor_id === currentUser?.id
     && item.status === "IN_PROGRESS" && patient.visits.some((visit) => visit.appointment_id === item.id && !visit.consultation)) : [];
   const selectedAppointment = (appointment
@@ -122,9 +155,26 @@ export default function PatientDetailPage() {
     : null;
   return <ScrollView ref={scrollRef} style={s.page} contentContainerStyle={s.content} nestedScrollEnabled showsVerticalScrollIndicator>
     <Pressable onPress={() => router.back()}><Text style={s.link}>← Back</Text></Pressable>
-    <Text style={s.kicker}>PATIENT RECORD</Text><Text style={s.title}>{patient.full_name}</Text><Text style={s.muted}>{patient.email} · {patient.mobile || "No phone recorded"}</Text><View style={s.totalCard}><Text style={s.totalLabel}>TOTAL INVOICED</Text><Text style={s.totalValue}>{totalAmount.toFixed(2)}</Text></View><Pressable disabled={exporting} onPress={() => void exportPdf()} style={s.button}><Text style={s.buttonText}>{exporting ? "Preparing PDF…" : "Generate complete patient PDF"}</Text></Pressable>
+    <Text style={s.kicker}>PATIENT RECORD</Text><Text style={s.title}>{patient.full_name}</Text><Text style={s.muted}>{patient.email} · {patient.mobile || "No phone recorded"}</Text><View style={s.summaryActions}><View style={s.totalCard}><Text style={s.totalLabel}>TOTAL INVOICED</Text><Text numberOfLines={1} adjustsFontSizeToFit style={s.totalValue}>{totalAmount.toFixed(2)}</Text></View><Pressable disabled={exporting} onPress={() => void exportPdf()} style={[s.button, s.pdfButton, { marginTop: 0 }]}><Text numberOfLines={1} adjustsFontSizeToFit style={s.buttonText}>{exporting ? "Preparing report…" : "Download report"}</Text></Pressable></View>
     {error ? <Text style={s.error}>{error}</Text> : null}
-    <View style={s.card}><Text style={s.heading}>Patient details</Text><View style={s.grid}>{[["Age", patient.age ? `${patient.age} years` : "—"], ["Blood group", patient.blood_group || "—"], ["Blood pressure", patient.systolic_bp && patient.diastolic_bp ? `${patient.systolic_bp}/${patient.diastolic_bp}` : "—"], ["Height", patient.height_cm ? `${patient.height_cm} cm` : "—"], ["Weight", patient.weight_kg ? `${patient.weight_kg} kg` : "—"], ["BMI", patient.bmi ?? "—"]].map(([label, value]) => <View key={String(label)} style={s.info}><Text style={s.label}>{label}</Text><Text style={s.value}>{value}</Text></View>)}</View></View>
+    <View style={s.card}>
+      <View style={s.detailHeading}><Text style={s.heading}>Patient details</Text>{canEditPatient && !editingPatient ? <Pressable accessibilityRole="button" accessibilityLabel="Edit patient details" onPress={beginPatientEdit} style={s.editButton}><Text style={s.editButtonText}>✎ Edit</Text></Pressable> : null}</View>
+      {editingPatient ? <View>
+        <Text style={s.label}>FULL NAME</Text><TextInput value={patientDraft.full_name} onChangeText={(value) => setPatientDraft((draft) => ({ ...draft, full_name: value }))} placeholder="Full name" style={s.input} />
+        {!patient.email.endsWith("@guest.invalid") ? <><Text style={s.label}>EMAIL</Text><TextInput value={patientDraft.email} onChangeText={(value) => setPatientDraft((draft) => ({ ...draft, email: value }))} placeholder="Email address" keyboardType="email-address" autoCapitalize="none" style={s.input} /></> : null}
+        <Text style={s.label}>PHONE</Text><TextInput value={patientDraft.mobile} onChangeText={(value) => setPatientDraft((draft) => ({ ...draft, mobile: value }))} placeholder="Patient phone" keyboardType="phone-pad" style={s.input} />
+        <View style={s.grid}>
+          <TextInput value={patientDraft.age} onChangeText={(value) => setPatientDraft((draft) => ({ ...draft, age: value }))} placeholder="Age in years" keyboardType="number-pad" style={s.input} />
+          <TextInput value={patientDraft.blood_group} onChangeText={(value) => setPatientDraft((draft) => ({ ...draft, blood_group: value }))} placeholder="Blood group" autoCapitalize="characters" style={s.input} />
+          <TextInput value={patientDraft.systolic_bp} onChangeText={(value) => setPatientDraft((draft) => ({ ...draft, systolic_bp: value }))} placeholder="Systolic BP" keyboardType="number-pad" style={s.input} />
+          <TextInput value={patientDraft.diastolic_bp} onChangeText={(value) => setPatientDraft((draft) => ({ ...draft, diastolic_bp: value }))} placeholder="Diastolic BP" keyboardType="number-pad" style={s.input} />
+          <TextInput value={patientDraft.height_cm} onChangeText={(value) => setPatientDraft((draft) => ({ ...draft, height_cm: value }))} placeholder="Height (cm)" keyboardType="decimal-pad" style={s.input} />
+          <TextInput value={patientDraft.weight_kg} onChangeText={(value) => setPatientDraft((draft) => ({ ...draft, weight_kg: value }))} placeholder="Weight (kg)" keyboardType="decimal-pad" style={s.input} />
+        </View>
+        <View style={s.editActions}><Pressable disabled={saving} onPress={() => void savePatientDetails()} style={s.button}><Text style={s.buttonText}>{saving ? "Saving…" : "Save changes"}</Text></Pressable><Pressable disabled={saving} onPress={() => { setEditingPatient(false); setError(""); }} style={s.cancelButton}><Text style={s.cancelButtonText}>Cancel</Text></Pressable></View>
+      </View> : <View style={s.grid}>{[["Age", patient.age ? `${patient.age} years` : "—"], ["Blood group", patient.blood_group || "—"], ["Blood pressure", patient.systolic_bp && patient.diastolic_bp ? `${patient.systolic_bp}/${patient.diastolic_bp}` : "—"], ["Height", patient.height_cm ? `${patient.height_cm} cm` : "—"], ["Weight", patient.weight_kg ? `${patient.weight_kg} kg` : "—"], ["BMI", patient.bmi ?? "—"]].map(([label, value]) => <View key={String(label)} style={s.info}><Text style={s.label}>{label}</Text><Text style={s.value}>{value}</Text></View>)}</View>}
+    </View>
+    {savedNotice ? <Text style={s.success}>{savedNotice}</Text> : null}
     {isDoctor && selectedVisit && !selectedVisit.consultation && (!selectedAppointment || selectedAppointment.status === "IN_PROGRESS") && <View onLayout={(event) => { treatmentFormY.current = event.nativeEvent.layout.y; }} style={s.card}>
       <Text style={s.heading}>Save treatment</Text>
       {eligibleAppointments.length > 1 && <View style={s.visitChoices}><Text style={s.muted}>Choose the active visit:</Text>{eligibleAppointments.map((item) => <Pressable key={item.id} onPress={() => router.replace(`/patient/${id}?appointment=${item.id}` as any)} style={[s.visitChoice, String(item.id) === String(selectedAppointment?.id) && s.visitChoiceSelected]}><Text style={s.value}>{dateText(item.scheduled_at)} · {item.reason || "Consultation"}</Text></Pressable>)}</View>}
@@ -185,4 +235,4 @@ export default function PatientDetailPage() {
   </ScrollView>;
 }
 
-const s = StyleSheet.create({ page: { flex: 1, backgroundColor: "#F5F7F8" }, content: { width: "100%", maxWidth: 960, alignSelf: "center", padding: 22, gap: 14 }, center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }, kicker: { color: "#147D72", fontSize: 11, fontWeight: "800", letterSpacing: 1.4, marginTop: 18 }, title: { color: "#19363D", fontSize: 27, fontWeight: "800" }, heading: { color: "#19363D", fontSize: 16, fontWeight: "800", marginBottom: 12 }, historyHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }, historyAddButton: { backgroundColor: "#E7F4EF", borderRadius: 8, paddingHorizontal: 11, paddingVertical: 8, marginBottom: 12 }, historyAddText: { color: "#147D72", fontSize: 12, fontWeight: "800" }, muted: { color: "#718486", fontSize: 13, marginTop: 4 }, link: { color: "#147D72", fontSize: 14, fontWeight: "700" }, error: { color: "#A43932", backgroundColor: "#FCE9E7", padding: 12, borderRadius: 8 }, card: { backgroundColor: "white", borderColor: "#E4EBE9", borderWidth: 1, borderRadius: 14, padding: 18 }, totalCard: { backgroundColor: "#E7F4EF", borderRadius: 12, padding: 15, alignSelf: "flex-start", minWidth: 180 }, totalLabel: { color: "#4F7770", fontSize: 10, fontWeight: "800", letterSpacing: 0.8 }, totalValue: { color: "#147D72", fontSize: 24, fontWeight: "900", marginTop: 5 }, grid: { flexDirection: "row", flexWrap: "wrap", gap: 14 }, visitChoices: { marginBottom: 8 }, visitChoice: { padding: 10, borderWidth: 1, borderColor: "#DCE5E3", borderRadius: 8, marginTop: 6 }, visitChoiceSelected: { borderColor: "#147D72", backgroundColor: "#E7F4EF" }, info: { flexBasis: 130, flexGrow: 1 }, label: { color: "#89999A", fontSize: 10, textTransform: "uppercase", fontWeight: "800", marginTop: 10, marginBottom: 6 }, value: { color: "#29464A", fontSize: 14, fontWeight: "700" }, row: { borderTopWidth: 1, borderColor: "#EEF2F1", paddingVertical: 11, gap: 3 }, invoice: { borderTopWidth: 1, borderColor: "#EEF2F1", paddingVertical: 12, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 12 }, money: { fontSize: 16, color: "#147D72", fontWeight: "800" }, input: { borderWidth: 1, borderColor: "#DCE5E3", borderRadius: 8, padding: 11, color: "#19363D", marginTop: 7, minWidth: 180, flexGrow: 1 }, treatmentNotes: { minHeight: 70, textAlignVertical: "top" }, chargeBox: { borderTopWidth: 1, borderColor: "#EEF2F1", marginTop: 14, paddingTop: 8 }, button: { alignSelf: "flex-start", backgroundColor: "#147D72", borderRadius: 8, paddingHorizontal: 16, paddingVertical: 11, marginTop: 10 }, pdfButton: { backgroundColor: "#29464A" }, buttonText: { color: "white", fontWeight: "800" } });
+const s = StyleSheet.create({ page: { flex: 1, backgroundColor: "#F5F7F8" }, content: { width: "100%", maxWidth: 960, alignSelf: "center", padding: 22, gap: 14 }, center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }, kicker: { color: "#147D72", fontSize: 11, fontWeight: "800", letterSpacing: 1.4, marginTop: 18 }, title: { color: "#19363D", fontSize: 27, fontWeight: "800" }, heading: { color: "#19363D", fontSize: 16, fontWeight: "800", marginBottom: 12 }, detailHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }, editButton: { backgroundColor: "#E7F4EF", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 10 }, editButtonText: { color: "#147D72", fontSize: 12, fontWeight: "800" }, editActions: { flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }, cancelButton: { borderWidth: 1, borderColor: "#DCE5E3", borderRadius: 8, paddingHorizontal: 16, paddingVertical: 11, marginTop: 10 }, cancelButtonText: { color: "#526A6B", fontWeight: "800" }, success: { color: "#176E65", backgroundColor: "#E7F4EF", padding: 12, borderRadius: 8 }, historyHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }, historyAddButton: { backgroundColor: "#E7F4EF", borderRadius: 8, paddingHorizontal: 11, paddingVertical: 8, marginBottom: 12 }, historyAddText: { color: "#147D72", fontSize: 12, fontWeight: "800" }, muted: { color: "#718486", fontSize: 13, marginTop: 4 }, link: { color: "#147D72", fontSize: 14, fontWeight: "700" }, error: { color: "#A43932", backgroundColor: "#FCE9E7", padding: 12, borderRadius: 8 }, card: { backgroundColor: "white", borderColor: "#E4EBE9", borderWidth: 1, borderRadius: 14, padding: 18 }, summaryActions: { flexDirection: "row", alignItems: "stretch", justifyContent: "space-between", gap: 8, width: "100%" }, totalCard: { width: "48%", minWidth: 0, flexShrink: 1, overflow: "hidden", backgroundColor: "#E7F4EF", borderRadius: 12, padding: 12, justifyContent: "center" }, totalLabel: { color: "#4F7770", fontSize: 10, fontWeight: "800", letterSpacing: 0.8 }, totalValue: { color: "#147D72", fontSize: 24, fontWeight: "900", marginTop: 5 }, grid: { flexDirection: "row", flexWrap: "wrap", gap: 14 }, visitChoices: { marginBottom: 8 }, visitChoice: { padding: 10, borderWidth: 1, borderColor: "#DCE5E3", borderRadius: 8, marginTop: 6 }, visitChoiceSelected: { borderColor: "#147D72", backgroundColor: "#E7F4EF" }, info: { flexBasis: 130, flexGrow: 1 }, label: { color: "#89999A", fontSize: 10, textTransform: "uppercase", fontWeight: "800", marginTop: 10, marginBottom: 6 }, value: { color: "#29464A", fontSize: 14, fontWeight: "700" }, row: { borderTopWidth: 1, borderColor: "#EEF2F1", paddingVertical: 11, gap: 3 }, invoice: { borderTopWidth: 1, borderColor: "#EEF2F1", paddingVertical: 12, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 12 }, money: { fontSize: 16, color: "#147D72", fontWeight: "800" }, input: { borderWidth: 1, borderColor: "#DCE5E3", borderRadius: 8, padding: 11, color: "#19363D", marginTop: 7, minWidth: 180, flexGrow: 1 }, treatmentNotes: { minHeight: 70, textAlignVertical: "top" }, chargeBox: { borderTopWidth: 1, borderColor: "#EEF2F1", marginTop: 14, paddingTop: 8 }, button: { alignSelf: "flex-start", backgroundColor: "#147D72", borderRadius: 8, paddingHorizontal: 16, paddingVertical: 11, marginTop: 10 }, pdfButton: { width: "48%", minWidth: 0, flexShrink: 1, overflow: "hidden", alignSelf: "stretch", justifyContent: "center", backgroundColor: "#29464A", paddingHorizontal: 8 }, buttonText: { color: "white", fontWeight: "800" } });

@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
 from app.core.config import settings
 from app.database import Base, engine
-from app.routers import auth, patients, doctors, appointments, clinical, admin, queue, orders, super_admin
+from app.routers import auth, patients, doctors, appointments, clinical, admin, queue, orders, super_admin, sms
 
 Base.metadata.create_all(bind=engine)
 
@@ -17,6 +17,11 @@ if engine.dialect.name == "postgresql":
 
 # Lightweight startup migration for existing databases. This adds the profile
 # fields without requiring a separate migration step for local installations.
+with engine.begin() as connection:
+    doctor_columns = {column["name"] for column in inspect(connection).get_columns("doctor_profiles")}
+    if "mobile" not in doctor_columns:
+        connection.execute(text("ALTER TABLE doctor_profiles ADD COLUMN mobile VARCHAR(30) DEFAULT ''"))
+
 with engine.begin() as connection:
     existing_columns = {column["name"] for column in inspect(connection).get_columns("patient_profiles")}
     if "systolic_bp" not in existing_columns:
@@ -97,7 +102,7 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins,
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 for router in (auth.router, patients.router, doctors.router, appointments.router,
-               clinical.router, admin.router, queue.router, orders.router):
+               clinical.router, admin.router, queue.router, orders.router, sms.router):
     app.include_router(router, prefix="/api/v1")
 app.include_router(super_admin.router)
 

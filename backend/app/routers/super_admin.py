@@ -23,6 +23,7 @@ class LoginIn(BaseModel):
 
 class HospitalCreateIn(BaseModel):
     hospital_name: str = Field(min_length=2, max_length=180)
+    location: str = Field(default="", max_length=255)
 
 
 class HospitalStatusIn(BaseModel):
@@ -47,6 +48,8 @@ def hospital_data(hospital: Clinic):
         "id": hospital.id,
         "hospital_name": hospital.name,
         "hospital_code": hospital.hospital_code,
+        "location": hospital.address,
+        "address": hospital.address,
         "status": "ACTIVE" if hospital.is_active else "INACTIVE",
         "created_at": hospital.created_at,
         "updated_at": hospital.updated_at,
@@ -73,7 +76,7 @@ def create_hospital(data: HospitalCreateIn, db: Session = Depends(get_db),
         raise HTTPException(status_code=422, detail="Hospital name must contain at least 2 characters")
     if db.query(Clinic).filter(Clinic.name.ilike(name)).first():
         raise HTTPException(status_code=409, detail="Hospital name already exists")
-    hospital = Clinic(name=name, address="", is_active=True)
+    hospital = Clinic(name=name, address=data.location.strip(), is_active=True)
     db.add(hospital)
     try:
         db.flush()

@@ -3,6 +3,7 @@ import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, ActivityIndic
 import { router } from "expo-router";
 import { api } from "../src/services/api";
 import { saveAuthToken } from "../src/services/auth";
+import { BrandLogo } from "../src/components/BrandLogo";
 
 export default function LoginScreen() {
   const [registering, setRegistering] = useState(false);
@@ -74,7 +75,7 @@ export default function LoginScreen() {
 
   return <ScrollView style={s.scroll} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag" showsVerticalScrollIndicator>
   <View style={s.panel}>
-    <Text style={s.brand}>MEDICAL MANAGEMENT</Text>
+    <BrandLogo />
     <Text style={s.title}>{settingUpAdmin ? "Set up your clinic" : registering ? "Create your account" : "Welcome back"}</Text>
     <Text style={s.sub}>{settingUpAdmin ? "Create the first clinic administrator account." : registering ? "Register as a patient to access your health dashboard." : "Sign in to your clinic workspace."}</Text>
     {(registering || settingUpAdmin) ? <View style={s.hospitalSection}><Text style={s.label}>Choose your hospital</Text><Text style={s.hospitalHint}>{settingUpAdmin ? "Select a hospital that still needs its first administrator." : "Select a hospital before creating your patient account."}</Text>{loadingHospitals ? <ActivityIndicator color="#1677C8" /> : hospitalError ? <Text style={s.error}>{hospitalError}</Text> : availableHospitals.length ? availableHospitals.map((hospital) => <Pressable key={hospital.id} disabled={!!selectedHospital && selectedHospital.id !== hospital.id} onPress={() => setSelectedHospital(hospital)} style={[s.hospitalOption, selectedHospital?.id === hospital.id && s.hospitalSelected, selectedHospital && selectedHospital.id !== hospital.id && s.hospitalDimmed]}><Text style={s.hospitalName}>{hospital.name}</Text><Text style={s.hospitalAddress}>{hospital.address || "Hospital"}</Text></Pressable>) : <Text style={s.hospitalHint}>{settingUpAdmin ? "All active hospitals already have an administrator." : "No hospitals are registered yet."}</Text>}</View> : null}

@@ -82,6 +82,7 @@ class DoctorProfile(Base):
     specialization: Mapped[str] = mapped_column(String(120), default="General Medicine")
     registration_number: Mapped[str] = mapped_column(String(100), default="")
     consultation_fee: Mapped[float] = mapped_column(Float, default=0)
+    mobile: Mapped[str] = mapped_column(String(30), default="")
     user: Mapped[User] = relationship()
 
 class Appointment(Base):
@@ -216,3 +217,20 @@ class AuditLog(Base):
     entity_type: Mapped[str] = mapped_column(String(80))
     entity_id: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class SmsMessage(Base):
+    __tablename__ = "sms_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), index=True)
+    recipient: Mapped[str] = mapped_column(String(30))
+    recipient_name: Mapped[str] = mapped_column(String(160), default="")
+    audience: Mapped[str] = mapped_column(String(20), default="PATIENT")
+    body: Mapped[str] = mapped_column(String(1600))
+    event_type: Mapped[str] = mapped_column(String(40), default="MANUAL")
+    status: Mapped[str] = mapped_column(String(20), default="QUEUED", index=True)
+    provider_id: Mapped[str] = mapped_column(String(120), default="")
+    error: Mapped[str] = mapped_column(String(500), default="")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    scheduled_for: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

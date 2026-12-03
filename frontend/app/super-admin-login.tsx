@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { router } from "expo-router";
 import { api } from "../src/services/api";
 import { saveSuperAdminToken } from "../src/services/auth";
+import { BrandLogo } from "../src/components/BrandLogo";
 
 function errorMessage(error: any) {
   const detail = error?.response?.data?.detail;
@@ -32,7 +33,7 @@ export default function SuperAdminLoginPage() {
 
   return <ScrollView style={{ flex: 1 }} contentContainerStyle={s.page} nestedScrollEnabled showsVerticalScrollIndicator keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
     <View style={s.card}>
-      <Text style={s.eyebrow}>MEDICAL MANAGEMENT</Text>
+      <BrandLogo subtitle="HOSPITAL NETWORK" />
       <Text style={s.title}>Super Admin sign in</Text>
       <Text style={s.subtitle}>Sign in to manage registered hospitals.</Text>
       <Text style={s.label}>Email</Text>
