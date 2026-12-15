@@ -8,7 +8,7 @@ from app.models import Appointment, AppointmentStatus, Role, User, Visit, AuditL
 from app.schemas import AppointmentCreate, AppointmentOut, ManagedAppointmentCreate, TransitionIn
 from app.realtime import hub
 from app.security import hash_password
-from app.sms import appointment_sms, deliver_sms
+from app.sms import appointment_sms, canonical_mobile, deliver_sms
 
 router = APIRouter(prefix="/appointments", tags=["Appointments"])
 
@@ -36,7 +36,7 @@ def managed_appointments(day: date | None = None, status: AppointmentStatus | No
                              Role.SUPER_ADMIN, Role.CLINIC_ADMIN, Role.RECEPTIONIST))):
     patient = aliased(User)
     doctor = aliased(User)
-    q = (db.query(Appointment, patient.full_name, doctor.full_name)
+    q = (db.query(Appointment, patient.full_name, patient.mobile, doctor.full_name)
          .join(patient, patient.id == Appointment.patient_id)
          .join(doctor, doctor.id == Appointment.doctor_id)
          .filter(Appointment.clinic_id == user.clinic_id))
@@ -50,9 +50,10 @@ def managed_appointments(day: date | None = None, status: AppointmentStatus | No
         q = q.filter((patient.full_name.ilike(term)) | (doctor.full_name.ilike(term)) | (Appointment.reason.ilike(term)))
     rows = q.order_by(Appointment.scheduled_at.asc()).limit(500).all()
     return [{"id": a.id, "patient_id": a.patient_id, "patient_name": patient_name,
+             "patient_mobile": patient_mobile,
              "doctor_id": a.doctor_id, "doctor_name": doctor_name,
              "scheduled_at": a.scheduled_at.isoformat() + "Z", "reason": a.reason,
-             "status": a.status.value} for a, patient_name, doctor_name in rows]
+             "status": a.status.value} for a, patient_name, patient_mobile, doctor_name in rows]
 
 @router.post("/manage")
 def create_managed_appointment(data: ManagedAppointmentCreate, db: Session = Depends(get_db),
@@ -63,11 +64,17 @@ def create_managed_appointment(data: ManagedAppointmentCreate, db: Session = Dep
     if data.patient_id is not None:
         patient = db.query(User).filter_by(id=data.patient_id, clinic_id=user.clinic_id, role=Role.PATIENT, is_active=True).first()
     else:
+        if not data.patient_mobile:
+            raise HTTPException(422, "Enter a contact number for the walk-in patient")
+        try:
+            patient_mobile = canonical_mobile(data.patient_mobile)
+        except ValueError as error:
+            raise HTTPException(422, detail=str(error)) from error
         # Keep walk-ins attached to a patient row for visits, without creating a login account.
         guest_email = f"walkin-{uuid4().hex}@guest.invalid"
         patient = User(full_name=data.patient_name.strip(), email=guest_email,
                        password_hash=hash_password(uuid4().hex + uuid4().hex), role=Role.PATIENT,
-                       is_active=False, clinic_id=user.clinic_id)
+                       is_active=False, clinic_id=user.clinic_id, mobile=patient_mobile)
         db.add(patient); db.flush()
     doctor = db.query(User).filter_by(id=data.doctor_id, clinic_id=user.clinic_id, role=Role.DOCTOR, is_active=True).first()
     if not patient:
@@ -85,6 +92,7 @@ def create_managed_appointment(data: ManagedAppointmentCreate, db: Session = Dep
         deliver_sms(message, db)
     db.commit(); db.refresh(appointment)
     return {"id": appointment.id, "patient_id": patient.id, "patient_name": patient.full_name,
+            "patient_mobile": patient.mobile,
             "doctor_id": doctor.id, "doctor_name": doctor.full_name,
             "scheduled_at": appointment.scheduled_at.isoformat() + "Z", "reason": appointment.reason,
             "status": appointment.status.value}
@@ -165,12 +173,17 @@ async def transition(appointment_id: int, data: TransitionIn, db: Session = Depe
         AppointmentStatus.ROUTED_TO_LAB: {AppointmentStatus.COMPLETED},
         AppointmentStatus.COMPLETED: set()
     }
-    if data.status not in allowed[appointment.status]:
+    if data.status != appointment.status and data.status not in allowed[appointment.status]:
         raise HTTPException(400, f"Invalid transition: {appointment.status} -> {data.status}")
     if data.status == AppointmentStatus.WAITING_FOR_DOCTOR and user.role not in (Role.RECEPTIONIST, Role.CLINIC_ADMIN, Role.SUPER_ADMIN):
         raise HTTPException(403, "Receptionist or admin required")
     if data.status in (AppointmentStatus.IN_PROGRESS, AppointmentStatus.ROUTED_TO_LAB, AppointmentStatus.COMPLETED) and user.role not in (Role.DOCTOR, Role.CLINIC_ADMIN, Role.SUPER_ADMIN):
         raise HTTPException(403, "Doctor or admin required")
+    if data.status == appointment.status:
+        visit = db.query(Visit).filter_by(appointment_id=appointment.id).first()
+        return {"id": appointment.id, "patient_id": appointment.patient_id, "doctor_id": appointment.doctor_id,
+                "scheduled_at": appointment.scheduled_at, "reason": appointment.reason,
+                "status": appointment.status, "visit_id": visit.id if visit else None}
     appointment.status = data.status
     db.add(AuditLog(actor_id=user.id, action=f"status_changed_to_{data.status.value.lower()}",
                     entity_type="appointment", entity_id=appointment.id))

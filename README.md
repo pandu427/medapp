@@ -8,11 +8,11 @@ Single-clinic starter based on the uploaded Medical Application SRS.
 - Database: PostgreSQL
 - Live queue: WebSockets
 - Authentication: JWT access tokens + password hashing
-- Roles: SUPER_ADMIN, CLINIC_ADMIN, PATIENT, RECEPTIONIST, DOCTOR
+- Roles: SUPER_ADMIN, CLINIC_ADMIN, PATIENT, RECEPTIONIST, DOCTOR, STORE_MANAGER
 
 ## Included SRS workflows
 - Patient profile, BMI, doctor directory, appointment booking, history
-- Patient medicine and care-item ordering with current-location capture and a ₹70 delivery charge
+- Patient medicine and care-item ordering with a flat ₹70 delivery charge. GPS capture and distance-based pricing are not required.
 - Receptionist roster, walk-ins, vitals and queue
 - Doctor queue, consultation notes, prescriptions and investigations
 - Appointment states: SCHEDULED, WAITING_FOR_DOCTOR, IN_PROGRESS, ROUTED_TO_LAB, COMPLETED
@@ -51,6 +51,18 @@ Open `/clinic-admin-setup`, select an active hospital that does not yet have an
 administrator, and create its first admin account. Each hospital can claim this setup once. After signing in, use
 **Create user** in the admin workspace to add patients, doctors, clinic admins,
 or receptionists. Patients can also register from the sign-in screen.
+Clinic admins can activate or deactivate accounts within their hospital from
+Team & access or Patients; they cannot deactivate their own account.
+Patient registration does not require a hospital. After sign-in or registration,
+patients choose their hospital from the patient dashboard; the account is then
+linked to that hospital for future sign-ins. Before choosing one, patients can
+return to sign-in from the hospital chooser. After selection, they can use the
+dashboard header to return to the hospital list and choose a different hospital.
+Clinic admins can create a **Store Manager** account for patient-store catalog
+and order management. The manager uses the Store Manager dashboard; admins can
+view the patient-store catalog in its separate read-only screen.
+Clinic admins can also create another clinic administrator from the dedicated
+**Create admin user** screen; the new account is assigned to the same hospital.
 
 For role separation, administrator pages are not linked from the patient sign-in
 screen. Open `/clinic-admin-setup` for first-time hospital setup and
@@ -61,6 +73,13 @@ Admin password recovery uses email. Configure `SMTP_HOST`, `SMTP_PORT`,
 `backend/.env` for your mail provider, then restart the backend. The recovery
 code expires after 15 minutes. Without SMTP settings, the recovery request
 cannot deliver a code.
+
+Patient medicine orders support Cash on Delivery and generic UPI app payments.
+Store Managers configure the clinic's UPI ID in the Store Manager dashboard.
+Patients can open their installed UPI app to pay the order amount; the payment
+remains pending until the Store Manager confirms receipt in the clinic account.
+UPI payments are not automatically verified. Cash-on-delivery orders can be
+marked paid by the Store Manager after cash is received.
 
 ## Backend-only Super Admin
 
@@ -109,12 +128,12 @@ The Android native project is in `frontend/android`. Install Android Studio with
 the Android SDK, Android SDK Platform Tools, and an Android emulator image. Use
 a JDK supported by the project's Gradle Android plugin (JDK 17 is recommended).
 
-1. Start the backend using the instructions above. For an Android emulator, the
-   app reaches the host computer at `http://10.0.2.2:8000`; on a physical phone,
-   use the computer's LAN IP instead.
-2. From `frontend`, copy `.env.example` to `.env` if needed and set
-   `EXPO_PUBLIC_API_URL` to the matching backend URL. For example:
-   `EXPO_PUBLIC_API_URL=http://10.0.2.2:8000` for the standard emulator.
+1. Start the backend using the instructions above.
+2. Before launching from Android Studio, forward the backend port to the
+   emulator with `adb reverse tcp:8000 tcp:8000`. The `npm run android` command
+   from `frontend` sets up this forwarding automatically. Emulator API requests
+   then use `http://localhost:8000`; physical phones use the computer's LAN IP.
+   Set `EXPO_PUBLIC_API_URL` only when connecting to a different backend host.
 3. Open Android Studio, choose **Open**, and select `frontend/android`. Let Gradle
    sync, select an emulator or connected device, then click **Run** for the
    `app` configuration.
@@ -136,6 +155,8 @@ signing key; the checked-in debug signing setup is only for local development.
 
 ## API overview
 - `POST /api/v1/auth/login`
+- `GET /api/v1/auth/hospitals`
+- `POST /api/v1/auth/select-hospital` (patients)
 - `POST /api/v1/auth/setup-admin` (first account only)
 - `GET /api/v1/auth/me`
 - `GET/POST /api/v1/patients`
@@ -154,15 +175,19 @@ signing key; the checked-in debug signing setup is only for local development.
 - `POST /api/v1/prescriptions`
 - `POST /api/v1/investigations`
 - `GET /api/v1/orders/catalog` (patients)
-- `GET/POST /api/v1/orders/admin/products` (clinic admins)
+- `GET /api/v1/orders/delivery-quote` (patients; returns the flat ₹70 delivery charge)
+- `GET /api/v1/orders/admin/products` (clinic admins and Store Managers)
+- `POST /api/v1/orders/admin/products` (Store Managers)
 - `GET/POST /api/v1/orders` (patients)
-- `GET /api/v1/orders/admin?page=1&page_size=2` (clinic admins)
-- `PATCH /api/v1/orders/admin/{order_id}/status` (clinic admins)
-- `POST /api/v1/orders/admin/{order_id}/payments` (clinic admins; record payment)
+- `GET /api/v1/orders/admin?page=1&page_size=50` (Store Managers)
+- `GET /api/v1/orders/payment-settings` (patients; get the clinic UPI ID)
+- `GET/PUT /api/v1/orders/admin/payment-settings` (Store Managers; configure the clinic UPI ID)
+- `PATCH /api/v1/orders/admin/{order_id}/status` (Store Managers)
+- `POST /api/v1/orders/admin/{order_id}/payments` (Store Managers; record payment)
 - `GET /api/v1/queue/{clinic_id}`
 - `WS /ws/queue/{clinic_id}`
 
 ## Notes
 - This starter uses one clinic ID for a single-clinic deployment. Clinic scoping should still be enforced in every query.
-- Payment gateway, SMS, push delivery, file upload malware scanning, e-prescription signing, and external lab integrations are integration points, not live payment/clinical services.
+- SMS, push delivery, file upload malware scanning, e-prescription signing, and external lab integrations are integration points, not live payment/clinical services. Generic UPI transfers require manual confirmation by the Store Manager.
 - Never put secrets in source control. Set a unique JWT secret before deployment.

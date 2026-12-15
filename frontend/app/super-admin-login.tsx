@@ -44,6 +44,7 @@ export default function SuperAdminLoginPage() {
       <Pressable style={[s.button, busy && s.disabled]} onPress={() => void signIn()} disabled={busy || !email.trim() || !password}>
         {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={s.buttonText}>Sign in</Text>}
       </Pressable>
+      <Pressable style={s.backButton} onPress={() => router.push("/forgot-password?account=super-admin")}><Text style={s.link}>Forgot password? Recover with SMS</Text></Pressable>
       <Pressable style={s.backButton} onPress={() => router.replace("/")}><Text style={s.link}>Return to hospital sign in</Text></Pressable>
     </View>
   </ScrollView>;

@@ -37,6 +37,25 @@ class LoginIn(BaseModel):
     email: AppEmail
     password: str
 
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=10, max_length=128)
+
+class MobileUpdateIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    mobile: str = Field(min_length=7, max_length=30)
+
+class PasswordResetRequestIn(BaseModel):
+    email: AppEmail
+    mobile: str = Field(min_length=7, max_length=30)
+
+class PasswordResetVerifyIn(PasswordResetRequestIn):
+    code: str = Field(pattern=r"^\d{6}$")
+
+class PasswordResetConfirmIn(BaseModel):
+    reset_token: str = Field(min_length=1, max_length=2000)
+    new_password: str = Field(min_length=10, max_length=128)
+
 class UserOut(BaseModel):
     id: int
     full_name: str
@@ -44,6 +63,7 @@ class UserOut(BaseModel):
     role: Role
     clinic_id: int | None = None
     clinic_name: str | None = None
+    mobile: str = ""
     model_config = ConfigDict(from_attributes=True)
 
 class TokenOut(BaseModel):
@@ -55,8 +75,7 @@ class PatientCreate(BaseModel):
     full_name: str = Field(min_length=1, max_length=160)
     email: AppEmail
     password: str = Field(min_length=10)
-    clinic_id: int | None = None
-    mobile: str = ""
+    mobile: str = Field(min_length=7, max_length=30)
     age: int | None = None
     blood_group: str | None = None
     systolic_bp: int | None = None
@@ -84,6 +103,7 @@ class AppointmentCreate(BaseModel):
 class ManagedAppointmentCreate(BaseModel):
     patient_id: int | None = None
     patient_name: str | None = Field(default=None, max_length=160)
+    patient_mobile: str | None = Field(default=None, min_length=7, max_length=30)
     doctor_id: int
     scheduled_at: datetime
     reason: str = Field(default="", max_length=500)

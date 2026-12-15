@@ -1,7 +1,8 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from pydantic import BaseModel, Field
+from fastapi.responses import Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -10,8 +11,16 @@ from app.dependencies import get_current_super_admin
 from app.models import (Appointment, Clinic, DoctorProfile, Invoice, MedicineOrder,
                         Role, SuperAdmin, SuperAdminAuditLog, User)
 from app.security import create_super_admin_access_token, verify_password
-from app.schemas import AppEmail
+from app.schemas import (AppEmail, MobileUpdateIn, PasswordChangeIn,
+                         PasswordResetRequestIn, PasswordResetVerifyIn,
+                         PasswordResetConfirmIn)
 from app.security import hash_password
+from app.sms import canonical_mobile
+from app.routers.auth import (invalidate_password_reset_challenges,
+                              issue_password_reset_otp, issue_password_reset_token,
+                              read_profile_photo,
+                              sms_recovery_ready, validate_reset_challenge,
+                              verified_reset_challenge)
 
 router = APIRouter(prefix="/api/super-admin", tags=["Super Admin"])
 
@@ -36,6 +45,7 @@ class HospitalUserCreateIn(BaseModel):
     password: str = Field(min_length=10)
     role: str = "CLINIC_ADMIN"
     specialization: str = Field(default="General Medicine", max_length=120)
+    mobile: str = Field(default="", max_length=30)
 
 
 class HospitalUserUpdateIn(BaseModel):
@@ -66,6 +76,116 @@ def login(data: LoginIn, db: Session = Depends(get_db)):
         "token_type": "bearer",
         "admin": {"id": admin.id, "name": admin.name, "email": admin.email, "role": admin.role},
     }
+
+@router.get("/profile")
+def super_admin_profile(admin: SuperAdmin = Depends(get_current_super_admin)):
+    return {"id": admin.id, "name": admin.name, "email": admin.email, "mobile": admin.mobile}
+
+@router.post("/profile/photo")
+async def update_super_admin_photo(file: UploadFile = File(...),
+                                   db: Session = Depends(get_db),
+                                   admin: SuperAdmin = Depends(get_current_super_admin)):
+    photo, content_type = await read_profile_photo(file)
+    admin.profile_photo = photo
+    admin.profile_photo_type = content_type
+    db.commit()
+    return {"message": "Profile photo updated."}
+
+
+@router.get("/profile/photo")
+def get_super_admin_photo(admin: SuperAdmin = Depends(get_current_super_admin)):
+    if not admin.profile_photo or not admin.profile_photo_type:
+        raise HTTPException(status_code=404, detail="No profile photo has been uploaded")
+    return Response(
+        content=admin.profile_photo,
+        media_type=admin.profile_photo_type,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.patch("/profile/mobile")
+def update_super_admin_mobile(data: MobileUpdateIn, db: Session = Depends(get_db),
+                              admin: SuperAdmin = Depends(get_current_super_admin)):
+    if not verify_password(data.current_password, admin.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    try:
+        admin.mobile = canonical_mobile(data.mobile)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    invalidate_password_reset_challenges(db, "SUPER_ADMIN", admin.id)
+    db.commit()
+    return {"mobile": admin.mobile}
+
+
+@router.post("/password/change")
+def change_super_admin_password(data: PasswordChangeIn, db: Session = Depends(get_db),
+                                admin: SuperAdmin = Depends(get_current_super_admin)):
+    if not verify_password(data.current_password, admin.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    if verify_password(data.new_password, admin.password_hash):
+        raise HTTPException(status_code=422, detail="Choose a new password different from your current password")
+    admin.password_hash = hash_password(data.new_password)
+    invalidate_password_reset_challenges(db, "SUPER_ADMIN", admin.id)
+    db.commit()
+    return {"message": "Password changed successfully."}
+
+
+@router.post("/password-reset/request")
+def request_super_admin_password_reset(data: PasswordResetRequestIn, db: Session = Depends(get_db)):
+    if not sms_recovery_ready():
+        raise HTTPException(status_code=503, detail="SMS password recovery is not configured. Contact your system administrator.")
+    try:
+        requested_mobile = canonical_mobile(data.mobile)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    admin = db.query(SuperAdmin).filter(SuperAdmin.email == data.email.lower(),
+                                        SuperAdmin.role == "SUPER_ADMIN").first()
+    if admin and admin.mobile:
+        try:
+            saved_mobile = canonical_mobile(admin.mobile)
+        except ValueError:
+            saved_mobile = ""
+        if saved_mobile and saved_mobile == requested_mobile:
+            issue_password_reset_otp(db, "SUPER_ADMIN", admin.id, saved_mobile)
+    return {"message": "If an active account matches that email and mobile number, a recovery code has been sent."}
+
+
+@router.post("/password-reset/verify")
+def verify_super_admin_password_reset(data: PasswordResetVerifyIn, db: Session = Depends(get_db)):
+    try:
+        requested_mobile = canonical_mobile(data.mobile)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    admin = db.query(SuperAdmin).filter(SuperAdmin.email == data.email.lower(),
+                                        SuperAdmin.role == "SUPER_ADMIN").first()
+    if not admin or not admin.mobile:
+        raise HTTPException(status_code=400, detail="Recovery code is invalid or expired")
+    try:
+        saved_mobile = canonical_mobile(admin.mobile)
+    except ValueError:
+        saved_mobile = ""
+    if not saved_mobile or saved_mobile != requested_mobile:
+        raise HTTPException(status_code=400, detail="Recovery code is invalid or expired")
+    challenge = validate_reset_challenge(db, "SUPER_ADMIN", admin.id, data.code)
+    challenge.verified = True
+    challenge.code_hash = ""
+    db.commit()
+    return {"reset_token": issue_password_reset_token("SUPER_ADMIN", admin.id, challenge.id)}
+
+
+@router.post("/password-reset/confirm")
+def confirm_super_admin_password_reset(data: PasswordResetConfirmIn, db: Session = Depends(get_db)):
+    account_id, challenge = verified_reset_challenge(db, data.reset_token, "SUPER_ADMIN")
+    admin = db.query(SuperAdmin).filter(SuperAdmin.id == account_id,
+                                        SuperAdmin.role == "SUPER_ADMIN").first()
+    if not admin:
+        raise HTTPException(status_code=400, detail="Recovery session is invalid or expired")
+    if verify_password(data.new_password, admin.password_hash):
+        raise HTTPException(status_code=422, detail="Choose a new password different from your current password")
+    admin.password_hash = hash_password(data.new_password)
+    invalidate_password_reset_challenges(db, "SUPER_ADMIN", admin.id)
+    db.commit()
+    return {"message": "Password reset successfully. You can now sign in."}
 
 
 @router.post("/hospitals", status_code=201)
@@ -139,7 +259,7 @@ def hospital_overview(hospital_id: int, db: Session = Depends(get_db),
         "hospital_name": hospital.name,
         "patients": users.filter(User.role == Role.PATIENT, User.is_active.is_(True)).count(),
         "active_staff": users.filter(User.role.in_([Role.CLINIC_ADMIN, Role.DOCTOR, Role.RECEPTIONIST,
-            Role.SCANNING, Role.LABORATORY, Role.DELIVERY]), User.is_active.is_(True)).count(),
+            Role.SCANNING, Role.LABORATORY, Role.DELIVERY, Role.STORE_MANAGER]), User.is_active.is_(True)).count(),
         "appointments": db.query(Appointment).filter(Appointment.clinic_id == hospital_id).count(),
         "orders": db.query(MedicineOrder).filter(MedicineOrder.clinic_id == hospital_id).count(),
         "invoices": db.query(Invoice).filter(Invoice.clinic_id == hospital_id).count(),
@@ -172,20 +292,23 @@ def create_hospital_user(hospital_id: int, data: HospitalUserCreateIn, db: Sessi
     except ValueError:
         role = None
     allowed_roles = {Role.CLINIC_ADMIN, Role.DOCTOR, Role.RECEPTIONIST,
-                     Role.SCANNING, Role.LABORATORY, Role.DELIVERY}
+                     Role.SCANNING, Role.LABORATORY, Role.DELIVERY, Role.STORE_MANAGER}
     if role not in allowed_roles:
         raise HTTPException(status_code=422, detail="Choose a hospital staff role")
     email = str(data.email).strip().lower()
     if db.query(User.id).filter(User.email.ilike(email)).first():
         raise HTTPException(status_code=409, detail="An account already uses this email address")
+    mobile = data.mobile.strip()
     user = User(full_name=data.full_name.strip(), email=email,
-                password_hash=hash_password(data.password), role=role, clinic_id=hospital.id)
+                password_hash=hash_password(data.password), role=role, clinic_id=hospital.id,
+                mobile=mobile)
     db.add(user)
     db.flush()
     if role == Role.CLINIC_ADMIN:
         hospital.admin_setup_completed = True
     if role == Role.DOCTOR:
-        db.add(DoctorProfile(user_id=user.id, specialization=data.specialization.strip() or "General Medicine"))
+        db.add(DoctorProfile(user_id=user.id, specialization=data.specialization.strip() or "General Medicine",
+                             mobile=mobile))
     db.add(SuperAdminAuditLog(actor_id=actor.id, action="HOSPITAL_USER_CREATED",
                               entity_type="USER", entity_id=user.id,
                               details=f"Created {role.value} for hospital {hospital.id}"))
@@ -214,7 +337,7 @@ def update_hospital_user(hospital_id: int, user_id: int, data: HospitalUserUpdat
         except ValueError:
             new_role = None
         allowed_roles = {Role.CLINIC_ADMIN, Role.DOCTOR, Role.RECEPTIONIST,
-                         Role.SCANNING, Role.LABORATORY, Role.DELIVERY}
+                         Role.SCANNING, Role.LABORATORY, Role.DELIVERY, Role.STORE_MANAGER}
         if new_role not in allowed_roles:
             raise HTTPException(status_code=422, detail="Choose a hospital staff role")
         if user.role != new_role:

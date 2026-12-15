@@ -13,6 +13,7 @@ class Role(str, Enum):
     SCANNING = "SCANNING"
     LABORATORY = "LABORATORY"
     DELIVERY = "DELIVERY"
+    STORE_MANAGER = "STORE_MANAGER"
 
 class Clinic(Base):
     __tablename__ = "clinics"
@@ -22,6 +23,9 @@ class Clinic(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     hospital_code: Mapped[str] = mapped_column(String(24), unique=True, index=True, nullable=True)
     admin_setup_completed: Mapped[bool] = mapped_column(Boolean, default=False)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    upi_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -32,7 +36,22 @@ class SuperAdmin(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(32), default="SUPER_ADMIN")
+    mobile: Mapped[str] = mapped_column(String(30), default="")
+    profile_photo: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    profile_photo_type: Mapped[str] = mapped_column(String(30), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class PasswordResetChallenge(Base):
+    __tablename__ = "password_reset_challenges"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_type: Mapped[str] = mapped_column(String(24), index=True)
+    account_id: Mapped[int] = mapped_column(Integer, index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    requested_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    consumed: Mapped[bool] = mapped_column(Boolean, default=False)
 
 class SuperAdminAuditLog(Base):
     __tablename__ = "super_admin_audit_logs"
@@ -59,7 +78,10 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[Role] = mapped_column(SAEnum(Role), index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), default=1, index=True)
+    mobile: Mapped[str] = mapped_column(String(30), default="")
+    profile_photo: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    profile_photo_type: Mapped[str] = mapped_column(String(30), default="")
+    clinic_id: Mapped[int | None] = mapped_column(ForeignKey("clinics.id"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 class PatientProfile(Base):
@@ -174,6 +196,9 @@ class MedicineOrder(Base):
     clinic_id: Mapped[int] = mapped_column(ForeignKey("clinics.id"), index=True)
     delivery_address: Mapped[str] = mapped_column(Text)
     total_amount: Mapped[float] = mapped_column(Float)
+    delivery_distance_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+    payment_method: Mapped[str] = mapped_column(String(30), default="CASH_ON_DELIVERY")
+    payment_status: Mapped[str] = mapped_column(String(24), default="PENDING")
     status: Mapped[str] = mapped_column(String(24), default="PLACED")
     delivery_person_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

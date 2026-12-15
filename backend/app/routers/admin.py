@@ -12,6 +12,7 @@ from app.dependencies import require_roles
 from app.models import User, Role, DoctorProfile, Appointment, AuditLog, Invoice, Clinic
 from app.security import hash_password
 from app.schemas import AppEmail
+from app.sms import canonical_mobile
 
 router = APIRouter(prefix="/admin", tags=["Administration"])
 ADMIN_ROLES = (Role.CLINIC_ADMIN,)
@@ -42,7 +43,7 @@ class StaffCreate(BaseModel):
     password: str = Field(min_length=10)
     role: str
     specialization: str = "General Medicine"
-    mobile: str = Field(default="", max_length=30)
+    mobile: str = Field(min_length=7, max_length=30)
     clinic_id: int | None = None
 
 class UserStatusUpdate(BaseModel):
@@ -68,7 +69,7 @@ def overview(db: Session = Depends(get_db), actor=Depends(require_roles(*ADMIN_R
         "patients": clinic_users.filter(User.role == Role.PATIENT, User.is_active.is_(True),
                                         ~User.email.like("%@guest.invalid")).count(),
         "active_staff": clinic_users.filter(User.role.in_([Role.CLINIC_ADMIN, Role.DOCTOR, Role.RECEPTIONIST,
-            Role.SCANNING, Role.LABORATORY, Role.DELIVERY]), User.is_active.is_(True)).count(),
+            Role.SCANNING, Role.LABORATORY, Role.DELIVERY, Role.STORE_MANAGER]), User.is_active.is_(True)).count(),
         "appointments_today": appointments.filter(Appointment.scheduled_at >= start, Appointment.scheduled_at < end).count(),
         "appointments_total": appointments.count(),
         "inactive_users": clinic_users.filter(User.is_active.is_(False),
@@ -137,7 +138,7 @@ def create_staff(data: StaffCreate, db: Session = Depends(get_db),
     except ValueError:
         role = None
     if role not in (Role.CLINIC_ADMIN, Role.DOCTOR, Role.RECEPTIONIST,
-                    Role.SCANNING, Role.LABORATORY, Role.DELIVERY):
+                    Role.SCANNING, Role.LABORATORY, Role.DELIVERY, Role.STORE_MANAGER):
         raise HTTPException(400, "This endpoint creates clinic staff only")
     clinic_id = actor.clinic_id
     if actor.role == Role.SUPER_ADMIN and data.clinic_id is not None:
@@ -149,15 +150,19 @@ def create_staff(data: StaffCreate, db: Session = Depends(get_db),
         raise HTTPException(404, "Hospital not found")
     if db.query(User).filter(User.email.ilike(data.email.lower())).first():
         raise HTTPException(409, "Email already exists")
+    try:
+        mobile = canonical_mobile(data.mobile)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     user = User(full_name=data.full_name, email=data.email.lower(), password_hash=hash_password(data.password),
-                role=role, clinic_id=clinic_id)
+                role=role, clinic_id=clinic_id, mobile=mobile)
     db.add(user); db.flush()
     if role == Role.CLINIC_ADMIN:
         clinic = db.query(Clinic).filter(Clinic.id == clinic_id).first()
         if clinic:
             clinic.admin_setup_completed = True
     if role == Role.DOCTOR:
-        db.add(DoctorProfile(user_id=user.id, specialization=data.specialization, mobile=data.mobile.strip()))
+        db.add(DoctorProfile(user_id=user.id, specialization=data.specialization, mobile=mobile))
     db.add(AuditLog(actor_id=actor.id, action="created", entity_type="user", entity_id=user.id))
     try:
         db.commit()

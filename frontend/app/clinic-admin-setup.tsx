@@ -20,6 +20,7 @@ export default function ClinicAdminSetupPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [fullName, setFullName] = useState("");
+  const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -35,12 +36,14 @@ export default function ClinicAdminSetupPage() {
   async function submit() {
     if (!selected) { setError("Choose a hospital."); return; }
     if (!fullName.trim() || !email.trim()) { setError("Enter your name and email address."); return; }
+    const mobileDigits = mobile.replace(/\D/g, "");
+    if (!/^\+?[0-9\s().-]+$/.test(mobile.trim()) || mobileDigits.length < 7 || mobileDigits.length > 15) { setError("Enter a valid mobile number with 7 to 15 digits."); return; }
     if (password.length < 10) { setError("Use a password with at least 10 characters."); return; }
     if (password !== confirmPassword) { setError("The passwords do not match."); return; }
     setBusy(true); setError("");
     try {
       const { data } = await api.post("/api/v1/auth/setup-admin", {
-        full_name: fullName.trim(), email: email.trim().toLowerCase(), password, hospital_id: selected.id,
+        full_name: fullName.trim(), email: email.trim().toLowerCase(), password, mobile: mobile.trim(), hospital_id: selected.id,
       });
       await saveAuthToken(data.access_token);
       router.replace("/admin");
@@ -59,6 +62,8 @@ export default function ClinicAdminSetupPage() {
       {selected ? <Text style={s.selected}>Selected: {selected.name}</Text> : null}
       <Text style={s.label}>Administrator name</Text>
       <TextInput style={s.input} value={fullName} onChangeText={setFullName} autoCapitalize="words" placeholder="Full name" placeholderTextColor="#8B98A8" />
+      <Text style={s.label}>Mobile number</Text>
+      <TextInput style={s.input} value={mobile} onChangeText={setMobile} keyboardType="phone-pad" maxLength={30} placeholder="e.g. +91 98765 43210" placeholderTextColor="#8B98A8" />
       <Text style={s.label}>Email</Text>
       <TextInput style={s.input} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholder="admin@hospital.com" placeholderTextColor="#8B98A8" />
       <Text style={s.label}>Password</Text>

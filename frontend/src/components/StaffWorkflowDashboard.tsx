@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { api } from "../services/api";
 import { clearAuthToken, getAuthToken } from "../services/auth";
+import MobileRoleMenu from "./MobileRoleMenu";
+import ProfilePhotoButton from "./ProfilePhotoButton";
 
 type StaffRole = "SCANNING" | "LABORATORY" | "DELIVERY";
 type WorkItem = Record<string, any>;
@@ -16,6 +18,8 @@ const deliveryStages = ["PLACED", "CONFIRMED", "PREPARING", "OUT_FOR_DELIVERY", 
 
 export default function StaffWorkflowDashboard({ role }: { role: StaffRole }) {
   const config = roleConfig[role];
+  const { width } = useWindowDimensions();
+  const compact = width < 900;
   const [items, setItems] = useState<WorkItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -23,6 +27,9 @@ export default function StaffWorkflowDashboard({ role }: { role: StaffRole }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [selectedPatientRequest, setSelectedPatientRequest] = useState<WorkItem | null>(null);
+  const [deliveryOffset, setDeliveryOffset] = useState(0);
+  const [activeDeliverySection, setActiveDeliverySection] = useState("overview");
+  const scrollRef = useRef<ScrollView>(null);
 
   const load = useCallback(async (showLoading = true) => {
     if (showLoading) setLoading(true);
@@ -111,13 +118,54 @@ export default function StaffWorkflowDashboard({ role }: { role: StaffRole }) {
     return null;
   }
 
-  return <View style={s.page}><ScrollView style={{ flex: 1 }} contentContainerStyle={s.content} nestedScrollEnabled showsVerticalScrollIndicator>
+  function scrollToDeliverySection(section: string, offset: number) {
+    setActiveDeliverySection(section);
+    scrollRef.current?.scrollTo({ y: offset, animated: true });
+  }
+
+  const menuItems = role === "DELIVERY"
+    ? [
+      { label: "Delivery dashboard", onPress: () => scrollToDeliverySection("overview", 0) },
+      { label: "Clinic deliveries", onPress: () => scrollToDeliverySection("deliveries", deliveryOffset) },
+    ]
+    : [{ label: "Role overview", onPress: () => router.replace("/dashboard") }];
+
+  return <View style={s.page}>
+    {role === "DELIVERY" && !compact ? <View style={s.sidebar}>
+      <View style={s.brandMark}><Text style={s.brandGlyph}>+</Text></View>
+      <Text style={s.brand}>MEDICAL{"\n"}<Text style={s.brandLight}>DELIVERY WORKSPACE</Text></Text>
+      <Text style={s.navCaption}>WORKSPACE</Text>
+      <Pressable onPress={() => scrollToDeliverySection("overview", 0)} style={[s.navItem, activeDeliverySection === "overview" && s.navItemActive]}>
+        <Text style={s.navIcon}>▦</Text><Text style={[s.navText, activeDeliverySection === "overview" && s.navTextActive]}>Delivery dashboard</Text>
+      </Pressable>
+      <Pressable onPress={() => scrollToDeliverySection("deliveries", deliveryOffset)} style={[s.navItem, activeDeliverySection === "deliveries" && s.navItemActive]}>
+        <Text style={s.navIcon}>▤</Text><Text style={[s.navText, activeDeliverySection === "deliveries" && s.navTextActive]}>Clinic deliveries</Text>
+      </Pressable>
+      <View style={s.sidebarBottom}>
+        <View style={s.sidebarProfile}>
+          <ProfilePhotoButton name="Delivery staff" />
+          <View><Text style={s.profileName}>Delivery staff</Text><Text style={s.profileRole}>Delivery</Text></View>
+        </View>
+        <Pressable onPress={() => router.push("/account-security")} style={s.sidebarAccount}><Text style={s.sidebarAccountText}>Account security</Text></Pressable>
+        <Pressable onPress={async () => { await clearAuthToken(); router.replace("/"); }} style={s.sidebarSignOut}><Text style={s.sidebarSignOutText}>Sign out</Text></Pressable>
+      </View>
+    </View> : null}
+    <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={s.content} nestedScrollEnabled showsVerticalScrollIndicator>
     <View style={s.header}>
-      <View><Text style={s.kicker}>MEDICAL WORKSPACE · {role}</Text><Text style={s.title}>{config.title}</Text><Text style={s.subtitle}>{config.subtitle}</Text></View>
-      <View style={s.headerActions}><Pressable disabled={loading} onPress={() => void load()} style={[s.secondaryButton, loading && s.disabled]}><Text style={s.secondaryText}>{loading ? "Refreshing…" : "↻ Refresh"}</Text></Pressable><Pressable onPress={async () => { await clearAuthToken(); router.replace("/"); }} style={s.secondaryButton}><Text style={s.secondaryText}>Sign out</Text></Pressable></View>
+      <View style={[s.titleRow, compact && s.titleRowCompact]}>
+        <View style={s.headerCopy}>
+          <Text style={s.kicker}>MEDICAL WORKSPACE · {role}</Text>
+          <View style={s.titleAndMenu}>
+            <Text style={[s.title, compact && s.titleCompact]}>{config.title}</Text>
+            <MobileRoleMenu roleLabel={role} userName={role === "DELIVERY" ? "Delivery staff" : undefined} items={menuItems} />
+          </View>
+          <Text style={s.subtitle}>{config.subtitle}</Text>
+        </View>
+      </View>
+      <View style={[s.headerActions, compact && s.headerActionsCompact]}><Pressable disabled={loading} onPress={() => void load()} style={[s.secondaryButton, loading && s.disabled]}><Text style={s.secondaryText}>{loading ? "Refreshing…" : "↻ Refresh"}</Text></Pressable>{!compact && role !== "DELIVERY" && <ProfilePhotoButton name={role} />}{!compact && role !== "DELIVERY" && <Pressable onPress={() => router.push("/account-security")} style={s.secondaryButton}><Text style={s.secondaryText}>Account security</Text></Pressable>}{!compact && role !== "DELIVERY" && <Pressable onPress={async () => { await clearAuthToken(); router.replace("/"); }} style={s.secondaryButton}><Text style={s.secondaryText}>Sign out</Text></Pressable>}</View>
     </View>
     {error ? <Text style={s.error}>{error}</Text> : null}{notice ? <Text style={s.notice}>{notice}</Text> : null}
-    <View style={s.panel}><View style={s.panelHeading}><View><Text style={s.panelTitle}>{config.section}</Text><Text style={s.muted}>{items.length} {role === "DELIVERY" ? "orders" : "requests"}</Text></View></View>
+    <View onLayout={role === "DELIVERY" ? (event) => setDeliveryOffset(event.nativeEvent.layout.y) : undefined} style={s.panel}><View style={s.panelHeading}><View><Text style={s.panelTitle}>{config.section}</Text><Text style={s.muted}>{items.length} {role === "DELIVERY" ? "orders" : "requests"}</Text></View></View>
       {loading ? <View style={s.loading}><ActivityIndicator color="#147D72" /><Text style={s.muted}>Loading your work…</Text></View> : items.length ? items.map((item) => {
         const action = actionFor(item);
         return <View key={item.id} style={s.item}>
@@ -168,5 +216,31 @@ export default function StaffWorkflowDashboard({ role }: { role: StaffRole }) {
 }
 
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#F4F7F8" }, content: { width: "100%", maxWidth: 980, alignSelf: "center", padding: 16, gap: 16 }, header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }, headerActions: { flexDirection: "row", gap: 8 }, kicker: { color: "#147D72", fontSize: 9, fontWeight: "900", letterSpacing: 1.1 }, title: { color: "#19363D", fontSize: 27, fontWeight: "900", marginTop: 5 }, subtitle: { color: "#748688", fontSize: 12, marginTop: 4 }, secondaryButton: { backgroundColor: "white", borderWidth: 1, borderColor: "#DCE5E3", borderRadius: 8, paddingHorizontal: 11, paddingVertical: 9 }, secondaryText: { color: "#436461", fontSize: 10, fontWeight: "800" }, disabled: { opacity: 0.55 }, panel: { backgroundColor: "white", borderRadius: 14, borderWidth: 1, borderColor: "#E5ECEA", padding: 18 }, panelHeading: { flexDirection: "row", justifyContent: "space-between", marginBottom: 9 }, panelTitle: { color: "#19363D", fontSize: 16, fontWeight: "900" }, muted: { color: "#819190", fontSize: 11, marginTop: 4 }, loading: { minHeight: 130, alignItems: "center", justifyContent: "center", gap: 8 }, item: { borderTopWidth: 1, borderColor: "#EDF1F0", paddingVertical: 14, gap: 5 }, itemTop: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 12, alignItems: "flex-start" }, itemMain: { flex: 1 }, itemTitle: { color: "#29464A", fontSize: 13, fontWeight: "900" }, patientHeading: { color: "#29464A", fontSize: 12, fontWeight: "800", marginTop: 2 }, status: { overflow: "hidden", borderRadius: 12, paddingHorizontal: 9, paddingVertical: 5, fontSize: 9, fontWeight: "900" }, statusActive: { color: "#8A6427", backgroundColor: "#FFF2DC" }, statusDone: { color: "#28704C", backgroundColor: "#E1F4EB" }, detail: { color: "#5F7576", fontSize: 11, lineHeight: 17 }, deliveryTracking: { flexDirection: "row", justifyContent: "space-between", gap: 3, marginTop: 8, marginBottom: 5 }, deliveryStep: { flex: 1, alignItems: "center", gap: 4 }, deliveryDot: { width: 21, height: 21, borderRadius: 11, borderWidth: 1, borderColor: "#C9D5D2", alignItems: "center", justifyContent: "center", backgroundColor: "white" }, deliveryDotComplete: { borderColor: "#147D72", backgroundColor: "#147D72" }, deliveryDotText: { color: "#849391", fontSize: 8, fontWeight: "800" }, deliveryDotTextComplete: { color: "white" }, deliveryStageText: { color: "#97A3A1", fontSize: 7, textAlign: "center" }, deliveryStageCurrent: { color: "#147D72", fontWeight: "900" }, cancelled: { color: "#9C3530", backgroundColor: "#FCE9E7", borderRadius: 7, padding: 9, fontSize: 10, marginTop: 6 }, result: { color: "#29464A", backgroundColor: "#EAF4F1", padding: 10, borderRadius: 8, fontSize: 11, lineHeight: 17 }, resultInput: { minHeight: 76, borderWidth: 1, borderColor: "#DCE5E3", backgroundColor: "white", borderRadius: 8, padding: 10, color: "#19363D", fontSize: 11, textAlignVertical: "top" }, reportButton: { alignSelf: "flex-start", backgroundColor: "#EAF4F1", borderRadius: 8, paddingHorizontal: 11, paddingVertical: 8, marginTop: 4 }, reportButtonText: { color: "#147D72", fontSize: 10, fontWeight: "900" }, modalShade: { flex: 1, backgroundColor: "rgba(16,35,38,0.45)", alignItems: "center", justifyContent: "center", padding: 18 }, modalCard: { width: "100%", maxWidth: 600, maxHeight: "90%", backgroundColor: "white", borderRadius: 14, padding: 18 }, modalHeader: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-start", borderBottomWidth: 1, borderColor: "#EDF1F0", paddingBottom: 12 }, modalTitle: { color: "#19363D", fontSize: 18, fontWeight: "900" }, modalClose: { color: "#597172", fontSize: 24, lineHeight: 26 }, modalContent: { paddingTop: 13, gap: 9 }, action: { alignSelf: "flex-start", backgroundColor: "#147D72", borderRadius: 8, paddingHorizontal: 13, paddingVertical: 9, marginTop: 4 }, actionText: { color: "white", fontSize: 10, fontWeight: "900" }, noAction: { color: "#89999A", fontSize: 10, marginTop: 3 }, empty: { alignItems: "center", padding: 26, borderTopWidth: 1, borderColor: "#EDF1F0", gap: 5 }, emptyTitle: { color: "#29464A", fontSize: 13, fontWeight: "800" }, error: { color: "#9C3530", backgroundColor: "#FCE9E7", padding: 11, borderRadius: 8, fontSize: 11 }, notice: { color: "#28704C", backgroundColor: "#E1F4EB", padding: 11, borderRadius: 8, fontSize: 11 },
+  page: { flex: 1, flexDirection: "row", backgroundColor: "#F4F7F8" },
+  sidebar: { width: 245, backgroundColor: "#102C35", padding: 22, paddingTop: 28 },
+  brandMark: { width: 38, height: 38, borderRadius: 12, backgroundColor: "#D3F0E6", alignItems: "center", justifyContent: "center", marginBottom: 15 },
+  brandGlyph: { fontSize: 25, color: "#147D72", fontWeight: "700", lineHeight: 30 },
+  brand: { color: "white", fontWeight: "900", fontSize: 13, letterSpacing: 1.3, lineHeight: 19 },
+  brandLight: { color: "#90B4B2", fontSize: 9, letterSpacing: 1.2 },
+  navCaption: { marginTop: 45, marginBottom: 14, color: "#759397", fontSize: 10, letterSpacing: 1.5, fontWeight: "800" },
+  navItem: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 11, paddingVertical: 8, marginBottom: 5, borderRadius: 9 },
+  navItemActive: { backgroundColor: "#1D444A" },
+  navIcon: { color: "#96B4B5", fontSize: 16, width: 18 },
+  navText: { flex: 1, color: "#A9C0C0", fontWeight: "600", fontSize: 12 },
+  navTextActive: { color: "white", fontWeight: "800" },
+  sidebarBottom: { marginTop: "auto", paddingTop: 18, borderTopWidth: 1, borderColor: "#315056", gap: 10 },
+  sidebarProfile: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 5 },
+  profileName: { color: "white", fontSize: 11, fontWeight: "700" },
+  profileRole: { color: "#9AB3B5", fontSize: 9, marginTop: 3 },
+  sidebarAccount: { paddingVertical: 9, paddingHorizontal: 11, borderRadius: 8, backgroundColor: "#1D444A" },
+  sidebarAccountText: { color: "#D8E6E4", fontSize: 11, fontWeight: "700" },
+  sidebarSignOut: { paddingVertical: 9, paddingHorizontal: 11, borderRadius: 8, backgroundColor: "#263F43" },
+  sidebarSignOutText: { color: "white", fontSize: 11, fontWeight: "700" },
+  content: { width: "100%", maxWidth: 980, alignSelf: "center", padding: 16, gap: 16 }, header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }, headerActions: { flexDirection: "row", gap: 8 }, kicker: { color: "#147D72", fontSize: 9, fontWeight: "900", letterSpacing: 1.1 }, title: { color: "#19363D", fontSize: 27, fontWeight: "900", marginTop: 5 }, subtitle: { color: "#748688", fontSize: 12, marginTop: 4 }, secondaryButton: { backgroundColor: "white", borderWidth: 1, borderColor: "#DCE5E3", borderRadius: 8, paddingHorizontal: 11, paddingVertical: 9 }, secondaryText: { color: "#436461", fontSize: 10, fontWeight: "800" }, disabled: { opacity: 0.55 }, panel: { backgroundColor: "white", borderRadius: 14, borderWidth: 1, borderColor: "#E5ECEA", padding: 18 }, panelHeading: { flexDirection: "row", justifyContent: "space-between", marginBottom: 9 }, panelTitle: { color: "#19363D", fontSize: 16, fontWeight: "900" }, muted: { color: "#819190", fontSize: 11, marginTop: 4 }, loading: { minHeight: 130, alignItems: "center", justifyContent: "center", gap: 8 }, item: { borderTopWidth: 1, borderColor: "#EDF1F0", paddingVertical: 14, gap: 5 }, itemTop: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 12, alignItems: "flex-start" }, itemMain: { flex: 1 }, itemTitle: { color: "#29464A", fontSize: 13, fontWeight: "900" }, patientHeading: { color: "#29464A", fontSize: 12, fontWeight: "800", marginTop: 2 }, status: { overflow: "hidden", borderRadius: 12, paddingHorizontal: 9, paddingVertical: 5, fontSize: 9, fontWeight: "900" }, statusActive: { color: "#8A6427", backgroundColor: "#FFF2DC" }, statusDone: { color: "#28704C", backgroundColor: "#E1F4EB" }, detail: { color: "#5F7576", fontSize: 11, lineHeight: 17 }, deliveryTracking: { flexDirection: "row", justifyContent: "space-between", gap: 3, marginTop: 8, marginBottom: 5 }, deliveryStep: { flex: 1, alignItems: "center", gap: 4 }, deliveryDot: { width: 21, height: 21, borderRadius: 11, borderWidth: 1, borderColor: "#C9D5D2", alignItems: "center", justifyContent: "center", backgroundColor: "white" }, deliveryDotComplete: { borderColor: "#147D72", backgroundColor: "#147D72" }, deliveryDotText: { color: "#849391", fontSize: 8, fontWeight: "800" }, deliveryDotTextComplete: { color: "white" }, deliveryStageText: { color: "#97A3A1", fontSize: 7, textAlign: "center" }, deliveryStageCurrent: { color: "#147D72", fontWeight: "900" }, cancelled: { color: "#9C3530", backgroundColor: "#FCE9E7", borderRadius: 7, padding: 9, fontSize: 10, marginTop: 6 }, result: { color: "#29464A", backgroundColor: "#EAF4F1", padding: 10, borderRadius: 8, fontSize: 11, lineHeight: 17 }, resultInput: { minHeight: 76, borderWidth: 1, borderColor: "#DCE5E3", backgroundColor: "white", borderRadius: 8, padding: 10, color: "#19363D", fontSize: 11, textAlignVertical: "top" }, reportButton: { alignSelf: "flex-start", backgroundColor: "#EAF4F1", borderRadius: 8, paddingHorizontal: 11, paddingVertical: 8, marginTop: 4 }, reportButtonText: { color: "#147D72", fontSize: 10, fontWeight: "900" }, modalShade: { flex: 1, backgroundColor: "rgba(16,35,38,0.45)", alignItems: "center", justifyContent: "center", padding: 18 }, modalCard: { width: "100%", maxWidth: 600, maxHeight: "90%", backgroundColor: "white", borderRadius: 14, padding: 18 }, modalHeader: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-start", borderBottomWidth: 1, borderColor: "#EDF1F0", paddingBottom: 12 }, modalTitle: { color: "#19363D", fontSize: 18, fontWeight: "900" }, modalClose: { color: "#597172", fontSize: 24, lineHeight: 26 }, modalContent: { paddingTop: 13, gap: 9 }, action: { alignSelf: "flex-start", backgroundColor: "#147D72", borderRadius: 8, paddingHorizontal: 13, paddingVertical: 9, marginTop: 4 }, actionText: { color: "white", fontSize: 10, fontWeight: "900" }, noAction: { color: "#89999A", fontSize: 10, marginTop: 3 }, empty: { alignItems: "center", padding: 26, borderTopWidth: 1, borderColor: "#EDF1F0", gap: 5 }, emptyTitle: { color: "#29464A", fontSize: 13, fontWeight: "800" },   error: { color: "#9C3530", backgroundColor: "#FCE9E7", padding: 11, borderRadius: 8, fontSize: 11 }, notice: { color: "#28704C", backgroundColor: "#E1F4EB", padding: 11, borderRadius: 8, fontSize: 11 },
+  titleRow: { flex: 1, minWidth: 250 },
+  titleRowCompact: { width: "100%" },
+  headerCopy: { gap: 2 },
+  titleAndMenu: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  titleCompact: { flexShrink: 1, fontSize: 24 },
+  headerActionsCompact: { width: "100%", justifyContent: "flex-end" },
 });

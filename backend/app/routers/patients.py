@@ -5,6 +5,7 @@ from app.dependencies import get_current_user, require_roles
 from app.models import User, PatientProfile, Role, Appointment, Visit, Vital, Consultation, Prescription, Investigation, Invoice, Clinic, AuditLog
 from app.schemas import PatientCreate, PatientUpdate
 from app.security import hash_password
+from app.sms import canonical_mobile
 
 router = APIRouter(prefix="/patients", tags=["Patients"])
 
@@ -13,11 +14,15 @@ def create_patient(data: PatientCreate, db: Session = Depends(get_db),
                    actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN, Role.RECEPTIONIST))):
     if db.query(User).filter(User.email == data.email.lower()).first():
         raise HTTPException(409, "Email already registered")
+    try:
+        mobile = canonical_mobile(data.mobile)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     user = User(full_name=data.full_name, email=data.email.lower(),
                 password_hash=hash_password(data.password), role=Role.PATIENT,
-                clinic_id=actor.clinic_id)
+                clinic_id=actor.clinic_id, mobile=mobile)
     db.add(user); db.flush()
-    profile = PatientProfile(user_id=user.id, mobile=data.mobile, age=data.age,
+    profile = PatientProfile(user_id=user.id, mobile=mobile, age=data.age,
         blood_group=data.blood_group, height_cm=data.height_cm, weight_kg=data.weight_kg,
         systolic_bp=data.systolic_bp, diastolic_bp=data.diastolic_bp)
     db.add(profile); db.commit(); db.refresh(user)
@@ -55,7 +60,7 @@ def list_patients(db: Session = Depends(get_db),
             clinic_id=actor.clinic_id, doctor_id=actor.id).distinct()
         query = query.filter(User.id.in_(assigned_patient_ids))
     rows = query.order_by(User.full_name).all()
-    return [{"id": u.id, "full_name": u.full_name, "email": u.email} for u in rows]
+    return [{"id": u.id, "full_name": u.full_name, "email": u.email, "mobile": u.mobile} for u in rows]
 
 @router.get("/{patient_id:int}")
 def patient_detail(patient_id: int, db: Session = Depends(get_db),
@@ -125,7 +130,15 @@ def update_patient(patient_id: int, data: PatientUpdate, db: Session = Depends(g
     for field in ("mobile", "age", "blood_group", "systolic_bp", "diastolic_bp", "height_cm", "weight_kg"):
         if field in changes:
             value = changes[field]
-            setattr(profile, field, value.strip() if field in ("mobile", "blood_group") and value else value)
+            if field == "mobile":
+                try:
+                    mobile = canonical_mobile(value) if value and value.strip() else ""
+                except ValueError as error:
+                    raise HTTPException(status_code=422, detail=str(error)) from error
+                patient.mobile = mobile
+                profile.mobile = mobile
+            else:
+                setattr(profile, field, value.strip() if field == "blood_group" and value else value)
     db.add(AuditLog(actor_id=actor.id, action="updated", entity_type="patient", entity_id=patient.id))
     db.commit(); db.refresh(patient); db.refresh(profile)
     bmi = round(profile.weight_kg / ((profile.height_cm / 100) ** 2), 2) if profile.height_cm and profile.weight_kg else None

@@ -24,8 +24,8 @@ function getApiBaseUrl() {
     return `http://${host}:8000`;
   }
 
+  if (Platform.OS === "android") return "http://localhost:8000";
   if (expoHostIsRemote) return `http://${expoHost}:8000`;
-  if (Platform.OS === "android") return "http://10.0.2.2:8000";
   if (configuredUrl) return configuredUrl.replace(/\/$/, "");
   const host = expoHost || "localhost";
   return `http://${host}:8000`;

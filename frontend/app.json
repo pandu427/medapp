@@ -29,6 +29,14 @@
       "expo-secure-store",
       "expo-asset",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Medical Management to select your profile photo.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-location",
         {
           "locationWhenInUsePermission": "Allow Medical Management to use your location to set a delivery destination."

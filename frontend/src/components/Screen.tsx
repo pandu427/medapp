@@ -1,12 +1,15 @@
 import React from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
-export function Screen({ title, children }: { title: string; children: React.ReactNode }) {
+export function Screen({ title, children, headerAction }: { title: string; children: React.ReactNode; headerAction?: React.ReactNode }) {
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.page} nestedScrollEnabled showsVerticalScrollIndicator>
       <View style={styles.header}>
-        <Text style={styles.brand}>MEDICAL MANAGEMENT</Text>
-        <Text style={styles.title}>{title}</Text>
+        <View style={styles.headerCopy}>
+          <Text style={styles.brand}>MEDICAL MANAGEMENT</Text>
+          <Text style={styles.title}>{title}</Text>
+        </View>
+        {headerAction}
       </View>
       {children}
     </ScrollView>
@@ -24,7 +27,8 @@ export function InfoCard({ title, value, detail }: { title: string; value: strin
 export const styles = StyleSheet.create({
   scroll: { flex: 1 },
   page: { flexGrow: 1, padding: 22, backgroundColor: "#F5F7FB", gap: 16, width: "100%", maxWidth: 1100, alignSelf: "center" },
-  header: { paddingVertical: 12, gap: 6 },
+  header: { paddingVertical: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+  headerCopy: { flex: 1, gap: 6 },
   brand: { color: "#1677C8", fontWeight: "800", letterSpacing: 1, fontSize: 12 },
   title: { color: "#14243A", fontSize: 28, fontWeight: "800" },
   card: { backgroundColor: "#FFFFFF", padding: 18, borderRadius: 14, borderWidth: 1, borderColor: "#E3EAF2", gap: 8, minWidth: 220, flexGrow: 1 },

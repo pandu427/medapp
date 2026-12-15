@@ -3,21 +3,18 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, T
 import { router } from "expo-router";
 import { api } from "../src/services/api";
 import { clearAuthToken, getAuthToken } from "../src/services/auth";
+import ProfilePhotoButton from "../src/components/ProfilePhotoButton";
 
 type AdminUser = { id: number; name: string; email: string; role: string; active: boolean; created_at: string; specialization?: string | null; walk_in?: boolean };
 type Overview = { patients: number; active_staff: number; appointments_today: number; appointments_total: number; inactive_users: number };
 type BillingPeriod = { invoice_count: number; billed_amount: number; paid_amount: number; patient_count: number };
 type RevenueSummary = { week: BillingPeriod; month: BillingPeriod; year: BillingPeriod };
-type ClinicOrder = { id: number; patient_name: string; patient_email: string; status: string; delivery_address?: string; delivery_person_id?: number | null; delivery_person_name?: string | null; subtotal?: number; delivery_charge?: number; total_amount?: number; paid_amount?: number; amount_due?: number; payments?: { amount: number; method: string; created_at: string }[]; created_at: string; items?: { name: string; quantity: number; line_total?: number }[] };
-type DeliveryStaff = { id: number; name: string; email: string };
-type ClinicProduct = { id: string; name: string; category: string; description: string; price: number; active: boolean };
 type Activity = { id: number; actor: string; action: string; entity_type: string; entity_id: number; created_at: string };
 type CurrentUser = { full_name: string; role: string; clinic_name?: string };
 type SmsRecord = { id: number; recipient: string; recipient_name: string; audience: string; body: string; event_type: string; status: string; error: string; created_at: string };
 type SmsUsage = { total: number; sent: number; queued: number; failed: number; credits_remaining: number | null };
-const nextOrderStatuses: Record<string, string[]> = { PLACED: ["CONFIRMED", "CANCELLED"], CONFIRMED: ["PREPARING", "CANCELLED"], PREPARING: ["OUT_FOR_DELIVERY", "CANCELLED"], OUT_FOR_DELIVERY: ["DELIVERED"], DELIVERED: [], CANCELLED: [] };
-const roles = ["PATIENT", "CLINIC_ADMIN", "DOCTOR", "RECEPTIONIST", "SCANNING", "LABORATORY", "DELIVERY"];
-const roleFilters = ["CLINIC_ADMIN", "DOCTOR", "RECEPTIONIST", "SCANNING", "LABORATORY", "DELIVERY", "PATIENT"];
+const roles = ["PATIENT", "DOCTOR", "RECEPTIONIST", "SCANNING", "LABORATORY", "DELIVERY", "STORE_MANAGER"];
+const roleFilters = ["CLINIC_ADMIN", "DOCTOR", "RECEPTIONIST", "SCANNING", "LABORATORY", "DELIVERY", "STORE_MANAGER", "PATIENT"];
 const billingMonths = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const specializations = [
   "General Medicine", "Family Medicine", "Internal Medicine", "Emergency Medicine", "Anesthesiology", "Allergy and Immunology",
@@ -55,13 +52,6 @@ export default function AdminPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [patientUsers, setPatientUsers] = useState<AdminUser[]>([]);
   const [activity, setActivity] = useState<Activity[]>([]);
-  const [orders, setOrders] = useState<ClinicOrder[]>([]);
-  const [deliveryStaff, setDeliveryStaff] = useState<DeliveryStaff[]>([]);
-  const [assignmentOpenId, setAssignmentOpenId] = useState<number | null>(null);
-  const [catalogProducts, setCatalogProducts] = useState<ClinicProduct[]>([]);
-  const [orderPage, setOrderPage] = useState(1);
-  const [orderTotal, setOrderTotal] = useState(0);
-  const orderPageSize = 2;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -70,20 +60,11 @@ export default function AdminPage() {
   const [userPage, setUserPage] = useState(1);
   const userPageSize = 10;
   const [showForm, setShowForm] = useState(false);
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [saving, setSaving] = useState(false);
   const [downloadingBilling, setDownloadingBilling] = useState(false);
   const [billingMonth, setBillingMonth] = useState(String(new Date().getMonth() + 1));
   const [billingYear, setBillingYear] = useState(String(new Date().getFullYear()));
-  const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
-  const [paymentOrderId, setPaymentOrderId] = useState<number | null>(null);
-  const [paymentAmount, setPaymentAmount] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("CASH");
-  const [showProductForm, setShowProductForm] = useState(false);
-  const [productName, setProductName] = useState("");
-  const [productCategory, setProductCategory] = useState("Medicine");
-  const [productDescription, setProductDescription] = useState("");
-  const [productPrice, setProductPrice] = useState("");
-  const [savingProduct, setSavingProduct] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -91,8 +72,7 @@ export default function AdminPage() {
   const [specialization, setSpecialization] = useState("General Medicine");
   const [specializationSearch, setSpecializationSearch] = useState("General Medicine");
   const [showSpecializations, setShowSpecializations] = useState(false);
-  const [patientMobile, setPatientMobile] = useState("");
-  const [doctorMobile, setDoctorMobile] = useState("");
+  const [accountMobile, setAccountMobile] = useState("");
   const [patientAge, setPatientAge] = useState("");
   const [patientBloodGroup, setPatientBloodGroup] = useState("");
   const [patientSystolic, setPatientSystolic] = useState("");
@@ -115,15 +95,15 @@ export default function AdminPage() {
         router.replace(me.data.role === "RECEPTIONIST" ? "/reception" : "/dashboard");
         return;
       }
-      const [summary, staff, logs, patients, billing, clinicOrders, products, deliveryPeople, sms] = await Promise.all([
-        api.get("/api/v1/admin/overview"), api.get("/api/v1/admin/users"), api.get("/api/v1/admin/audit-logs"), api.get("/api/v1/patients/directory"), api.get("/api/v1/admin/revenue"), api.get("/api/v1/orders/admin", { params: { page: orderPage, page_size: orderPageSize } }), api.get("/api/v1/orders/admin/products"), api.get("/api/v1/orders/delivery-staff"), api.get("/api/v1/sms")
+      const [summary, staff, logs, patients, billing, sms] = await Promise.all([
+        api.get("/api/v1/admin/overview"), api.get("/api/v1/admin/users"), api.get("/api/v1/admin/audit-logs"), api.get("/api/v1/patients/directory"), api.get("/api/v1/admin/revenue"), api.get("/api/v1/sms")
       ]);
-      setOverview(summary.data); setUsers(staff.data); setPatientUsers(patients.data); setActivity(logs.data); setCurrentUser(me.data); setRevenue(billing.data); setOrders(clinicOrders.data.items); setOrderTotal(clinicOrders.data.total); setCatalogProducts(products.data); setDeliveryStaff(deliveryPeople.data); setSmsItems(sms.data.items); setSmsUsage(sms.data.usage);
+      setOverview(summary.data); setUsers(staff.data); setPatientUsers(patients.data); setActivity(logs.data); setCurrentUser(me.data); setRevenue(billing.data); setSmsItems(sms.data.items); setSmsUsage(sms.data.usage);
     } catch (e: any) {
       if (e?.response?.status === 401) router.replace("/");
       else setError(apiError(e, "We couldn’t load the admin workspace. Check that you have admin access."));
     } finally { setLoading(false); }
-  }, [orderPage, orderPageSize]);
+  }, []);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -162,21 +142,23 @@ export default function AdminPage() {
 
   async function createStaff() {
     if (!name.trim() || !email.trim() || password.length < 10) { setError("Enter a name, valid email, and password with at least 10 characters."); return; }
+    const mobileDigits = accountMobile.replace(/\D/g, "");
+    if (!/^\+?[0-9\s().-]+$/.test(accountMobile.trim()) || mobileDigits.length < 7 || mobileDigits.length > 15) { setError("Enter a valid mobile number with 7 to 15 digits."); return; }
     if (newRole === "PATIENT" && patientAge && (!/^\d+$/.test(patientAge) || Number(patientAge) < 1)) { setError("Enter a valid patient age in years."); return; }
     setSaving(true); setError(""); setNotice("");
     try {
       const account = { full_name: name.trim(), email: email.trim().toLowerCase(), password };
       if (newRole === "PATIENT") {
         await api.post("/api/v1/patients", {
-          ...account, mobile: patientMobile.trim(), age: patientAge ? Number(patientAge) : null,
+          ...account, mobile: accountMobile.trim(), age: patientAge ? Number(patientAge) : null,
           blood_group: patientBloodGroup.trim().toUpperCase(),
           systolic_bp: patientSystolic ? Number(patientSystolic) : null,
           diastolic_bp: patientDiastolic ? Number(patientDiastolic) : null,
         });
       } else {
-        await api.post("/api/v1/admin/staff", { ...account, role: newRole, specialization, mobile: doctorMobile.trim() });
+        await api.post("/api/v1/admin/staff", { ...account, role: newRole, specialization, mobile: accountMobile.trim() });
       }
-      setName(""); setEmail(""); setPassword(""); setPatientMobile(""); setDoctorMobile(""); setPatientAge("");
+      setName(""); setEmail(""); setPassword(""); setAccountMobile(""); setPatientAge("");
       setSpecialization("General Medicine"); setSpecializationSearch("General Medicine"); setShowSpecializations(false);
       setPatientBloodGroup(""); setPatientSystolic(""); setPatientDiastolic(""); setShowForm(false);
       setNotice(newRole === "PATIENT" ? "Patient account created successfully." : "Team member added successfully."); await load();
@@ -192,56 +174,6 @@ export default function AdminPage() {
     } catch (e: any) { setError(apiError(e, "Could not update this account.")); }
   }
 
-  async function updateOrderStatus(order: ClinicOrder, status: string) {
-    setError(""); setNotice(""); setUpdatingOrderId(order.id);
-    try {
-      const response = await api.patch(`/api/v1/orders/admin/${order.id}/status`, { status });
-      setOrders((current) => current.map((item) => item.id === order.id ? { ...item, ...response.data } : item));
-      setNotice(`Order #${order.id} updated to ${titleCase(status)}.`);
-    } catch (e: any) { setError(apiError(e, "Could not update the order status.")); }
-    finally { setUpdatingOrderId(null); }
-  }
-
-  async function assignDeliveryPerson(order: ClinicOrder, deliveryPersonId: number | null) {
-    setUpdatingOrderId(order.id); setError(""); setNotice("");
-    try {
-      await api.patch(`/api/v1/orders/admin/${order.id}/delivery-person`, { delivery_person_id: deliveryPersonId });
-      const person = deliveryStaff.find((item) => item.id === deliveryPersonId);
-      setOrders((current) => current.map((item) => item.id === order.id ? { ...item, delivery_person_id: deliveryPersonId, delivery_person_name: person?.name || null } : item));
-      setNotice(deliveryPersonId ? `Order #${order.id} assigned to ${person?.name || "delivery staff"}.` : `Delivery assignment cleared for order #${order.id}.`);
-    } catch (e: any) { setError(apiError(e, "Could not assign the delivery person.")); }
-    finally { setUpdatingOrderId(null); }
-  }
-
-  async function recordOrderPayment(order: ClinicOrder) {
-    const amount = Number(paymentAmount);
-    if (!Number.isFinite(amount) || amount <= 0) { setError("Enter a payment amount greater than zero."); return; }
-    setError(""); setNotice(""); setUpdatingOrderId(order.id);
-    try {
-      const response = await api.post(`/api/v1/orders/admin/${order.id}/payments`, { amount, method: paymentMethod });
-      setOrders((current) => current.map((item) => item.id === order.id ? { ...item, ...response.data } : item));
-      setNotice(`Payment recorded for order #${order.id}.`); setPaymentAmount(""); setPaymentOrderId(null);
-    } catch (e: any) { setError(apiError(e, "Could not record the payment.")); }
-    finally { setUpdatingOrderId(null); }
-  }
-
-  async function createProduct() {
-    const price = Number(productPrice);
-    if (!productName.trim() || !productCategory.trim() || !Number.isFinite(price) || price <= 0) {
-      setError("Enter an item name, category, and price greater than zero."); return;
-    }
-    setSavingProduct(true); setError(""); setNotice("");
-    try {
-      await api.post("/api/v1/orders/admin/products", {
-        name: productName.trim(), category: productCategory.trim(),
-        description: productDescription.trim(), price,
-      });
-      setProductName(""); setProductCategory("Medicine"); setProductDescription(""); setProductPrice(""); setShowProductForm(false);
-      setNotice("Item added to the patient store."); await load();
-    } catch (e: any) { setError(apiError(e, "Could not add this catalog item.")); }
-    finally { setSavingProduct(false); }
-  }
-
   async function sendSms() {
     if (!/^\+?[1-9]\d{6,14}$/.test(smsRecipient.replace(/[\s()-]/g, "")) || !smsBody.trim()) {
       setError("Enter a valid phone number with country code and a message."); return;
@@ -255,22 +187,29 @@ export default function AdminPage() {
     finally { setSendingSms(false); }
   }
 
+  const sidebar = <View style={[s.sidebar, compact && s.mobileSidebar]}>
+    <View style={s.brandMark}><Text style={s.brandGlyph}>+</Text></View>
+    <Text style={s.brand}>MEDICAL{`\n`}<Text style={s.brandLight}>WORKSPACE</Text></Text>
+    <Text style={s.navCaption}>WORKSPACE</Text>
+    <Pressable style={[s.navItem, s.navActive]} onPress={() => { setRoleFilter("ALL"); setQuery(""); setShowMobileMenu(false); }}><Text style={s.navIcon}>▦</Text><Text style={s.navActiveText}>Overview</Text></Pressable>
+    <Pressable style={s.navItem} onPress={() => { setRoleFilter("ALL"); setShowForm(false); setShowMobileMenu(false); }}><Text style={s.navIcon}>♙</Text><Text style={s.navText}>Team & access</Text></Pressable>
+    <Pressable style={s.navItem} onPress={() => { setRoleFilter("PATIENT"); setShowMobileMenu(false); }}><Text style={s.navIcon}>♡</Text><Text style={s.navText}>Patients</Text></Pressable>
+    <Pressable style={s.navItem} onPress={() => { setShowMobileMenu(false); router.push("/appointments"); }}><Text style={s.navIcon}>▤</Text><Text style={s.navText}>Appointments</Text></Pressable>
+    <Pressable style={s.navItem} onPress={() => { setShowMobileMenu(false); router.push("/admin-catalog"); }}><Text style={s.navIcon}>▣</Text><Text style={s.navText}>Patient store catalog</Text></Pressable>
+    <Pressable style={s.navItem} onPress={() => { setShowMobileMenu(false); router.push("/account-security"); }}><Text style={s.navIcon}>⚙</Text><Text style={s.navText}>Account security</Text></Pressable>
+    <View style={s.sidebarBottom}>
+      <View style={s.sidebarProfile}><ProfilePhotoButton name={currentUser?.full_name || "Administrator"} /><View><Text style={s.profileName}>{currentUser?.full_name || "Administrator"}</Text><Text style={s.profileRole}>{titleCase(currentUser?.role || "Clinic Admin")}</Text></View></View>
+      <Pressable onPress={async () => { setShowMobileMenu(false); await clearAuthToken(); router.replace("/"); }} style={s.sidebarSignOut}><Text style={s.sidebarSignOutText}>Sign out</Text></Pressable>
+    </View>
+  </View>;
+
   return <View style={s.page}>
     <View style={[s.shell, compact && s.shellCompact]}>
-      {!compact && <View style={s.sidebar}>
-        <View style={s.brandMark}><Text style={s.brandGlyph}>+</Text></View>
-        <Text style={s.brand}>MEDICAL{`\n`}<Text style={s.brandLight}>WORKSPACE</Text></Text>
-        <Text style={s.navCaption}>WORKSPACE</Text>
-        <Pressable style={[s.navItem, s.navActive]} onPress={() => { setRoleFilter("ALL"); setQuery(""); }}><Text style={s.navIcon}>▦</Text><Text style={s.navActiveText}>Overview</Text></Pressable>
-        <Pressable style={s.navItem} onPress={() => { setRoleFilter("ALL"); setShowForm(false); }}><Text style={s.navIcon}>♙</Text><Text style={s.navText}>Team & access</Text></Pressable>
-        <Pressable style={s.navItem} onPress={() => setRoleFilter("PATIENT")}><Text style={s.navIcon}>♡</Text><Text style={s.navText}>Patients</Text></Pressable>
-        <Pressable style={s.navItem} onPress={() => router.push("/appointments")}><Text style={s.navIcon}>▤</Text><Text style={s.navText}>Appointments</Text></Pressable>
-        <View style={s.sidebarBottom}><View style={s.avatar}><Text style={s.avatarText}>{(currentUser?.full_name || "AD").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</Text></View><View><Text style={s.profileName}>{currentUser?.full_name || "Administrator"}</Text><Text style={s.profileRole}>{titleCase(currentUser?.role || "Clinic Admin")}</Text></View></View>
-      </View>}
+      {!compact && sidebar}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={s.content} nestedScrollEnabled showsVerticalScrollIndicator>
           <View style={[s.topbar, { flexWrap: "nowrap" }]}>
           <View style={{ flex: 1, minWidth: 0 }}><Text style={s.eyebrow}>{new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" }).toUpperCase()}</Text><Text style={s.pageTitle}>Admin overview</Text></View>
-          <Pressable onPress={async () => { await clearAuthToken(); router.replace("/"); }} style={s.logout}><Text style={s.logoutText}>Sign out</Text></Pressable>
+          {compact ? <Pressable accessibilityLabel="Open admin menu" onPress={() => setShowMobileMenu(true)} style={s.mobileMenuButton}><Text style={s.mobileMenuIcon}>☰</Text></Pressable> : null}
         </View>
 
         {error ? <View style={s.errorBanner}><Text style={s.errorText}>{String(error)}</Text><Pressable onPress={() => setError("")}><Text style={s.dismiss}>×</Text></Pressable></View> : null}
@@ -295,22 +234,6 @@ export default function AdminPage() {
 
           <View style={s.panel}><View style={s.panelHead}><View><Text style={s.panelTitle}>All patient billing</Text><Text style={s.panelSub}>Choose a month and year to download those invoices</Text></View><View style={s.billingActions}>{Platform.OS === "web" ? <><Pressable disabled={downloadingBilling} onPress={() => void downloadBilling(true)} style={[s.refresh, downloadingBilling && s.buttonDisabled]}><Text style={s.refreshText}>{downloadingBilling ? "Preparing…" : "↓ Download selected period"}</Text></Pressable><Pressable disabled={downloadingBilling} onPress={() => void downloadBilling(false)} style={[s.refresh, downloadingBilling && s.buttonDisabled]}><Text style={s.refreshText}>Download all</Text></Pressable></> : null}<Pressable disabled={loading} onPress={() => void load()} style={[s.refresh, loading && s.buttonDisabled]}>{loading && <ActivityIndicator size="small" color="#147D72" />}<Text style={s.refreshText}>{loading ? "Refreshing…" : "↻ Refresh"}</Text></Pressable></View></View><View style={s.billingPeriod}><Text style={s.fieldLabel}>MONTH</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.monthChoices}>{billingMonths.map((month, index) => <Pressable key={month} onPress={() => setBillingMonth(String(index + 1))} style={[s.monthChoice, Number(billingMonth) === index + 1 && s.monthChoiceSelected]}><Text style={[s.monthChoiceText, Number(billingMonth) === index + 1 && s.monthChoiceTextSelected]}>{month.slice(0, 3)}</Text></Pressable>)}</ScrollView><View style={s.yearField}><Text style={s.fieldLabel}>YEAR</Text><TextInput value={billingYear} onChangeText={setBillingYear} keyboardType="numeric" maxLength={4} placeholder="YYYY" style={s.yearInput} /></View></View><View style={[s.stats, compact && s.statsCompact]}><Metric label="This week billed" value={formatAmount(revenue?.week.billed_amount ?? 0)} note={`${revenue?.week.invoice_count ?? 0} invoices · ${revenue?.week.patient_count ?? 0} patients`} icon="◷" tone="teal" /><Metric label="This month billed" value={formatAmount(revenue?.month.billed_amount ?? 0)} note={`${revenue?.month.invoice_count ?? 0} invoices · ${revenue?.month.patient_count ?? 0} patients`} icon="▤" tone="blue" /><Metric label="This year billed" value={formatAmount(revenue?.year.billed_amount ?? 0)} note={`${revenue?.year.invoice_count ?? 0} invoices · ${revenue?.year.patient_count ?? 0} patients`} icon="Σ" tone="purple" /></View></View>
 
-          <View style={s.panel}><View style={[s.panelHead, compact && { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }]}><View style={compact ? { flex: 1, minWidth: 0 } : undefined}><Text style={s.panelTitle}>Medicine & care item orders</Text><Text style={s.panelSub}>{orderTotal} orders from patients in this clinic</Text></View><Pressable disabled={loading} onPress={() => void load()} style={[s.refresh, compact && { flexShrink: 0, paddingHorizontal: 8 }, loading && s.buttonDisabled]}>{loading && <ActivityIndicator size="small" color="#147D72" />}<Text style={s.refreshText}>{loading ? "Refreshing…" : "↻ Refresh"}</Text></Pressable></View>
-            {orders.length ? orders.map((order) => {
-              const itemSubtotal = order.subtotal ?? order.items?.reduce((sum, item) => sum + Number(item.line_total || 0), 0) ?? 0;
-              const deliveryCharge = order.delivery_charge ?? Math.max(0, Number(order.total_amount || 0) - itemSubtotal);
-              const paidAmount = order.paid_amount ?? 0;
-              const amountDue = order.amount_due ?? Math.max(0, Number(order.total_amount || 0) - paidAmount);
-              return <View key={order.id} style={s.orderAdminRow}><View style={s.orderAdminTop}><View><Text style={s.userName}>Order #{order.id} · {order.patient_name}</Text><Text style={s.userEmail}>{order.patient_email}</Text></View><View style={s.roleBadge}><Text style={s.roleBadgeText}>{titleCase(order.status)}</Text></View></View><Text style={s.panelSub}>{new Date(order.created_at).toLocaleString()}</Text><Text style={s.orderAdminItems}>{(order.items || []).map((item) => `${item.name} × ${item.quantity}`).join("  ·  ")}</Text><Text style={s.orderAdminAddress}>Delivery address: {order.delivery_address || "Not provided"}</Text><Text style={s.orderAdminAddress}>Items {formatAmount(itemSubtotal)} + delivery {formatAmount(deliveryCharge)}</Text><Text style={s.orderAdminTotal}>Order total {formatAmount(order.total_amount)}</Text><View style={s.paymentBreakdown}><Text style={s.paymentPaid}>Paid {formatAmount(paidAmount)}</Text><Text style={s.paymentDue}>Due {formatAmount(amountDue)}</Text></View>{order.payments?.map((payment, index) => <Text key={`${order.id}-payment-${index}`} style={s.orderAdminAddress}>{titleCase(payment.method)} payment · {formatAmount(payment.amount)} · {new Date(payment.created_at).toLocaleString()}</Text>)}<View style={s.orderActions}><Pressable disabled={updatingOrderId === order.id || ["DELIVERED", "CANCELLED"].includes(order.status)} onPress={() => setAssignmentOpenId(assignmentOpenId === order.id ? null : order.id)} style={s.orderAction}><Text style={s.orderActionText}>{order.delivery_person_name ? `${order.delivery_person_name} ▾` : "Choose delivery person ▾"}</Text></Pressable></View>{assignmentOpenId === order.id ? <View style={s.orderActions}>{deliveryStaff.map((person) => <Pressable key={person.id} disabled={updatingOrderId === order.id} onPress={() => { setAssignmentOpenId(null); void assignDeliveryPerson(order, person.id); }} style={[s.orderAction, order.delivery_person_id === person.id && s.paymentMethodSelected]}><Text style={[s.orderActionText, order.delivery_person_id === person.id && s.paymentMethodTextSelected]}>{person.name}{order.delivery_person_id === person.id ? " · Assigned" : ""}</Text></Pressable>)}{order.delivery_person_id ? <Pressable disabled={updatingOrderId === order.id} onPress={() => { setAssignmentOpenId(null); void assignDeliveryPerson(order, null); }} style={s.orderAction}><Text style={s.orderActionText}>Remove assignment</Text></Pressable> : null}{!deliveryStaff.length ? <Text style={s.orderAdminAddress}>Add a delivery staff account before assigning this order.</Text> : null}</View> : null}{amountDue > 0 && order.status !== "CANCELLED" ? <><Pressable onPress={() => { setPaymentOrderId(paymentOrderId === order.id ? null : order.id); setPaymentAmount(""); setError(""); }} style={s.recordPaymentButton}><Text style={s.orderActionText}>{paymentOrderId === order.id ? "Close payment form" : "＋ Record payment"}</Text></Pressable>{paymentOrderId === order.id ? <View style={s.paymentForm}><TextInput value={paymentAmount} onChangeText={setPaymentAmount} placeholder={`Amount due ${formatAmount(amountDue)}`} keyboardType="decimal-pad" style={s.paymentInput} /><View style={s.paymentMethods}>{["CASH", "UPI", "CARD", "OTHER"].map((method) => <Pressable key={method} onPress={() => setPaymentMethod(method)} style={[s.paymentMethod, paymentMethod === method && s.paymentMethodSelected]}><Text style={[s.paymentMethodText, paymentMethod === method && s.paymentMethodTextSelected]}>{method}</Text></Pressable>)}</View><Pressable disabled={updatingOrderId === order.id} onPress={() => void recordOrderPayment(order)} style={[s.orderAction, updatingOrderId === order.id && s.buttonDisabled]}><Text style={s.orderActionText}>{updatingOrderId === order.id ? "Saving…" : "Save payment"}</Text></Pressable></View> : null}</> : null}{nextOrderStatuses[order.status]?.length ? <View style={s.orderActions}>{nextOrderStatuses[order.status].map((status) => <Pressable key={status} disabled={updatingOrderId === order.id} onPress={() => void updateOrderStatus(order, status)} style={[s.orderAction, status === "CANCELLED" && s.cancelOrderAction, updatingOrderId === order.id && s.buttonDisabled]}><Text style={[s.orderActionText, status === "CANCELLED" && s.cancelOrderText]}>{updatingOrderId === order.id ? "Updating…" : titleCase(status.replaceAll("_", " "))}</Text></Pressable>)}</View> : null}</View>;
-            }) : <View style={s.empty}><Text style={s.muted}>Patient orders will appear here.</Text></View>}
-            {orderTotal > orderPageSize ? <View style={s.orderPagination}><Pressable disabled={orderPage <= 1} onPress={() => setOrderPage((page) => Math.max(1, page - 1))} style={[s.pageButton, orderPage <= 1 && s.pageButtonDisabled]}><Text style={s.pageButtonText}>‹ Previous</Text></Pressable><Text style={s.pageLabel}>Page {orderPage} of {Math.ceil(orderTotal / orderPageSize)}</Text><Pressable disabled={orderPage >= Math.ceil(orderTotal / orderPageSize)} onPress={() => setOrderPage((page) => page + 1)} style={[s.pageButton, orderPage >= Math.ceil(orderTotal / orderPageSize) && s.pageButtonDisabled]}><Text style={s.pageButtonText}>Next ›</Text></Pressable></View> : null}
-          </View>
-
-          <View style={s.panel}><View style={[s.panelHead, compact && s.panelHeadCompact]}><View><Text style={s.panelTitle}>Patient store catalog</Text><Text style={s.panelSub}>Add clinic items with their category, description, and price.</Text></View><Pressable style={s.primaryButton} onPress={() => setShowProductForm((value) => !value)}><Text style={s.primaryButtonText}>{showProductForm ? "Close form" : "+  Add item"}</Text></Pressable></View>
-            {showProductForm ? <View style={s.formBox}><View style={[s.formRow, compact && s.formRowCompact]}><Field label="ITEM NAME" value={productName} onChangeText={setProductName} placeholder="e.g. Digital thermometer" /><Field label="CATEGORY" value={productCategory} onChangeText={setProductCategory} placeholder="Medicine or medical supply" /></View><View style={[s.formRow, compact && s.formRowCompact]}><View style={s.formField}><Text style={s.fieldLabel}>PRICE (₹)</Text><TextInput value={productPrice} onChangeText={setProductPrice} placeholder="0.00" placeholderTextColor="#94A3B8" keyboardType="decimal-pad" style={s.input} /></View><View style={s.formField}><Text style={s.fieldLabel}>DESCRIPTION (OPTIONAL)</Text><TextInput value={productDescription} onChangeText={setProductDescription} placeholder="Pack size or item details" placeholderTextColor="#94A3B8" style={s.input} /></View></View><Pressable style={[s.submitButton, savingProduct && s.buttonDisabled]} disabled={savingProduct} onPress={() => void createProduct()}><Text style={s.primaryButtonText}>{savingProduct ? "Adding item…" : "Add to patient store"}</Text></Pressable></View> : null}
-            {catalogProducts.length ? catalogProducts.map((product) => <View key={product.id} style={s.catalogProductRow}><View style={s.userInfo}><Text style={s.userName}>{product.name}</Text><Text style={s.userEmail}>{product.category}{product.description ? ` · ${product.description}` : ""}</Text></View><Text style={s.orderAdminTotal}>{formatAmount(product.price)}</Text></View>) : <Text style={s.muted}>No clinic-added items yet. Starter catalog items are also available to patients.</Text>}
-          </View>
-
           <View style={[s.columns, compact && s.columnsCompact]}>
             <View style={[s.primaryColumn, compact && s.primaryColumnCompact]}>
               <View style={s.panel}>
@@ -318,13 +241,13 @@ export default function AdminPage() {
                 {showForm && <View style={s.formBox}>
                   <Text style={s.formTitle}>{newRole === "PATIENT" ? "Create a patient account" : "Add a team member"}</Text>
                   <View style={[s.formRow, compact && s.formRowCompact]}><Field label="Full name" value={name} onChangeText={setName} placeholder="e.g. Dr. Asha Patel" /><Field label="Email address" value={email} onChangeText={setEmail} placeholder="name@clinic.local" keyboardType="email-address" /></View>
+                  <View style={[s.formRow, compact && s.formRowCompact]}><Field label="Mobile number" value={accountMobile} onChangeText={setAccountMobile} placeholder="e.g. +91 98765 43210" keyboardType="phone-pad" /></View>
                   <View style={[s.formRow, compact && s.formRowCompact]}><Field label="Temporary password" value={password} onChangeText={setPassword} placeholder="At least 10 characters" secureTextEntry />
                     <View style={s.formField}><Text style={s.fieldLabel}>ROLE</Text><View style={s.roleChoices}>{roles.map((role) => <Pressable key={role} onPress={() => setNewRole(role)} style={[s.choice, newRole === role && s.choiceSelected]}><Text style={[s.choiceText, newRole === role && s.choiceTextSelected]}>{titleCase(role)}</Text></Pressable>)}</View></View>
                   </View>
                   {newRole === "DOCTOR" && <View style={s.formField}><Text style={s.fieldLabel}>SPECIALIZATION</Text><TextInput value={specializationSearch} onFocus={() => setShowSpecializations(true)} onChangeText={(value) => { setSpecializationSearch(value); setSpecialization(value); setShowSpecializations(true); }} placeholder="Search or type a specialization" placeholderTextColor="#94A3B8" style={s.input} />{showSpecializations && <ScrollView style={s.specializationOptions} nestedScrollEnabled keyboardShouldPersistTaps="handled">{specializations.filter((item) => item.toLowerCase().includes(specializationSearch.trim().toLowerCase())).map((item) => <Pressable key={item} onPress={() => { setSpecialization(item); setSpecializationSearch(item); setShowSpecializations(false); }} style={s.specializationOption}><Text style={[s.specializationOptionText, specialization === item && s.specializationOptionSelected]}>{item}</Text></Pressable>)}{specializationSearch.trim() && !specializations.some((item) => item.toLowerCase() === specializationSearch.trim().toLowerCase()) ? <Text style={s.specializationCustomHint}>Custom specialization will be saved: {specializationSearch.trim()}</Text> : null}</ScrollView>}</View>}
-                  {newRole === "DOCTOR" && <View style={s.formField}><Text style={s.fieldLabel}>DOCTOR PHONE (SMS OPTIONAL)</Text><TextInput value={doctorMobile} onChangeText={setDoctorMobile} placeholder="Include country code, e.g. +919876543210" keyboardType="phone-pad" placeholderTextColor="#94A3B8" style={s.input} /></View>}
                   {newRole === "PATIENT" && <>
-                    <View style={[s.formRow, compact && s.formRowCompact]}><Field label="PHONE (OPTIONAL)" value={patientMobile} onChangeText={setPatientMobile} placeholder="Patient phone number" /><Field label="AGE (OPTIONAL)" value={patientAge} onChangeText={setPatientAge} placeholder="Age in years" keyboardType="numeric" /></View>
+                    <View style={[s.formRow, compact && s.formRowCompact]}><Field label="AGE (OPTIONAL)" value={patientAge} onChangeText={setPatientAge} placeholder="Age in years" keyboardType="numeric" /></View>
                     <View style={[s.formRow, compact && s.formRowCompact]}><Field label="BLOOD GROUP (OPTIONAL)" value={patientBloodGroup} onChangeText={setPatientBloodGroup} placeholder="A+, O-, B+" /><Field label="SYSTOLIC BP" value={patientSystolic} onChangeText={setPatientSystolic} placeholder="120" keyboardType="numeric" /><Field label="DIASTOLIC BP" value={patientDiastolic} onChangeText={setPatientDiastolic} placeholder="80" keyboardType="numeric" /></View>
                   </>}
                   <Pressable style={[s.submitButton, saving && s.buttonDisabled]} onPress={() => void createStaff()} disabled={saving}><Text style={s.primaryButtonText}>{saving ? "Creating…" : newRole === "PATIENT" ? "Create patient account" : "Create account"}</Text></Pressable>
@@ -334,14 +257,16 @@ export default function AdminPage() {
                 {visibleUsers.length ? <>{pagedUsers.map((user) => <View key={user.id} style={[s.userRow, compact && s.userRowCompact]}>
                   <View style={s.userIdentity}><View style={[s.smallAvatar, { backgroundColor: user.role === "DOCTOR" ? "#DDF4ED" : user.role === "CLINIC_ADMIN" ? "#E8EAFE" : "#FFF1D9" }]}><Text style={s.smallAvatarText}>{user.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</Text></View><View style={s.userInfo}><Pressable disabled={user.role !== "PATIENT"} onPress={() => router.push(`/patient/${user.id}` as any)}><Text style={[s.userName, user.role === "PATIENT" && { textDecorationLine: "underline" }]}>{user.name}</Text></Pressable><Text style={s.userEmail}>{user.email}</Text>{user.specialization ? <Text style={s.userMeta}>{user.specialization}</Text> : null}</View></View>
                   <View style={s.userRight}><View style={[s.roleBadge, user.role === "SUPER_ADMIN" && s.superBadge]}><Text style={s.roleBadgeText}>{user.walk_in ? "Walk-in" : titleCase(user.role)}</Text></View><Text style={s.joined}>{user.walk_in ? "Appointment patient" : `Joined ${dateLabel(user.created_at)}`}</Text></View>
-                  {!user.walk_in && <Pressable style={[s.statusButton, user.active ? s.activeButton : s.inactiveButton]} onPress={() => void toggleUser(user)}><Text style={[s.statusText, !user.active && s.inactiveText]}>{user.active ? "Active" : "Inactive"} · Change</Text></Pressable>}
+                  {!user.walk_in && <Pressable style={[s.statusButton, user.active ? s.activeButton : s.inactiveButton]} onPress={() => void toggleUser(user)}><Text style={[s.statusText, !user.active && s.inactiveText]}>{user.active ? "Deactivate" : "Activate"}</Text></Pressable>}
                 </View>)}{visibleUsers.length > userPageSize ? <View style={s.orderPagination}><Pressable disabled={userPage <= 1} onPress={() => setUserPage((page) => Math.max(1, page - 1))} style={[s.pageButton, userPage <= 1 && s.pageButtonDisabled]}><Text style={s.pageButtonText}>‹ Previous</Text></Pressable><Text style={s.pageLabel}>Page {userPage} of {userPageCount} · {visibleUsers.length} accounts</Text><Pressable disabled={userPage >= userPageCount} onPress={() => setUserPage((page) => Math.min(userPageCount, page + 1))} style={[s.pageButton, userPage >= userPageCount && s.pageButtonDisabled]}><Text style={s.pageButtonText}>Next ›</Text></Pressable></View> : null}</> : <View style={s.empty}><Text style={s.emptyTitle}>{roleFilter === "PATIENT" ? "No patient accounts found" : "No team members found"}</Text><Text style={s.muted}>{roleFilter === "PATIENT" ? "Patient accounts in this clinic will appear here." : "Try another search or add a team member."}</Text></View>}
               </View>
             </View>
             <View style={[s.sideColumn, compact && s.sideColumnCompact]}>
               <View style={s.panel}><Text style={s.panelTitle}>Quick actions</Text><Text style={s.panelSub}>Jump into everyday tasks</Text>
                 <Pressable style={s.actionRow} onPress={() => setShowForm(true)}><View style={[s.actionIcon, { backgroundColor: "#E2F4EE" }]}><Text style={{ color: "#147D72" }}>＋</Text></View><View style={s.actionCopy}><Text style={s.actionTitle}>Create user</Text><Text style={s.actionSub}>Add a patient or team account</Text></View><Text style={s.actionArrow}>›</Text></Pressable>
+                {currentUser?.role === "CLINIC_ADMIN" ? <Pressable style={s.actionRow} onPress={() => router.push("/create-admin-user")}><View style={[s.actionIcon, { backgroundColor: "#EAF1FF" }]}><Text style={{ color: "#4974C7" }}>＋</Text></View><View style={s.actionCopy}><Text style={s.actionTitle}>Create admin user</Text><Text style={s.actionSub}>Add another administrator to your hospital</Text></View><Text style={s.actionArrow}>›</Text></Pressable> : null}
                 <Pressable style={s.actionRow} onPress={() => router.push("/dashboard")}><View style={[s.actionIcon, { backgroundColor: "#EAF1FF" }]}><Text style={{ color: "#4974C7" }}>▣</Text></View><View style={s.actionCopy}><Text style={s.actionTitle}>Appointments</Text><Text style={s.actionSub}>Open clinic dashboard</Text></View><Text style={s.actionArrow}>›</Text></Pressable>
+                <Pressable style={s.actionRow} onPress={() => router.push("/admin-catalog")}><View style={[s.actionIcon, { backgroundColor: "#E2F4EE" }]}><Text style={{ color: "#147D72" }}>▣</Text></View><View style={s.actionCopy}><Text style={s.actionTitle}>Patient store catalog</Text><Text style={s.actionSub}>View catalog items · read only</Text></View><Text style={s.actionArrow}>›</Text></Pressable>
                 <Pressable style={s.actionRow} onPress={() => { setRoleFilter("DOCTOR"); }}><View style={[s.actionIcon, { backgroundColor: "#F1EAFE" }]}><Text style={{ color: "#8055B6" }}>♙</Text></View><View style={s.actionCopy}><Text style={s.actionTitle}>Review doctors</Text><Text style={s.actionSub}>Filter your care team</Text></View><Text style={s.actionArrow}>›</Text></Pressable>
               </View>
               <View style={s.activityPanel}><View style={s.activityHead}><View><Text style={s.panelTitle}>Recent activity</Text><Text style={s.panelSub}>Latest access changes</Text></View><View style={s.liveDot} /></View>
@@ -353,6 +278,10 @@ export default function AdminPage() {
           <Text style={s.footer}>MEDICAL MANAGEMENT SYSTEM  ·  CLINIC ADMINISTRATION</Text>
         </>}
       </ScrollView>
+      {compact && showMobileMenu ? <View style={s.mobileMenuOverlay}>
+        <Pressable accessibilityLabel="Close admin menu" onPress={() => setShowMobileMenu(false)} style={s.mobileMenuBackdrop} />
+        {sidebar}
+      </View> : null}
     </View>
   </View>;
 }
@@ -365,14 +294,14 @@ function Metric({ label, value, note, icon, tone }: { label: string; value: numb
   return <View style={s.metric}><View style={s.metricTop}><Text style={s.metricLabel}>{label}</Text><View style={[s.metricIcon, tone === "teal" ? s.tealIcon : tone === "blue" ? s.blueIcon : tone === "purple" ? s.purpleIcon : s.amberIcon]}><Text>{icon}</Text></View></View><Text style={s.metricValue}>{value}</Text><Text style={s.metricNote}>{note}</Text></View>;
 }
 
-function Field({ label, value, onChangeText, placeholder, keyboardType, secureTextEntry }: { label: string; value: string; onChangeText: (value: string) => void; placeholder: string; keyboardType?: "email-address" | "numeric"; secureTextEntry?: boolean }) {
+function Field({ label, value, onChangeText, placeholder, keyboardType, secureTextEntry }: { label: string; value: string; onChangeText: (value: string) => void; placeholder: string; keyboardType?: "email-address" | "numeric" | "phone-pad"; secureTextEntry?: boolean }) {
   return <View style={s.formField}><Text style={s.fieldLabel}>{label.toUpperCase()}</Text><TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor="#94A3B8" keyboardType={keyboardType} autoCapitalize={keyboardType ? "none" : "words"} secureTextEntry={secureTextEntry} style={s.input} /></View>;
 }
 
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: "#F5F7F8" }, shell: { flex: 1, flexDirection: "row", width: "100%", maxWidth: 1600, alignSelf: "center" }, shellCompact: { maxWidth: 760 },
-  sidebar: { width: 238, backgroundColor: "#102C35", padding: 24, paddingTop: 30 }, brandMark: { width: 38, height: 38, borderRadius: 12, backgroundColor: "#D3F0E6", alignItems: "center", justifyContent: "center", marginBottom: 15 }, brandGlyph: { fontSize: 25, color: "#147D72", fontWeight: "700", lineHeight: 30 }, brand: { color: "#FFFFFF", fontWeight: "900", fontSize: 13, letterSpacing: 1.3, lineHeight: 19 }, brandLight: { color: "#90B4B2", fontSize: 11, letterSpacing: 2 }, navCaption: { marginTop: 55, marginBottom: 14, color: "#759397", fontSize: 10, letterSpacing: 1.5, fontWeight: "800" }, navItem: { height: 45, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, marginBottom: 5, borderRadius: 10 }, navActive: { backgroundColor: "#1D444A" }, navIcon: { color: "#96B4B5", fontSize: 17, width: 18 }, navText: { color: "#A9C0C0", fontWeight: "600", fontSize: 13 }, navActiveText: { color: "#FFFFFF", fontWeight: "700", fontSize: 13 }, sidebarBottom: { marginTop: "auto", paddingTop: 22, borderTopWidth: 1, borderColor: "#315056", flexDirection: "row", alignItems: "center", gap: 11 }, avatar: { width: 35, height: 35, borderRadius: 20, backgroundColor: "#D6EEE6", alignItems: "center", justifyContent: "center" }, avatarText: { color: "#176C64", fontWeight: "800", fontSize: 11 }, profileName: { color: "white", fontSize: 12, fontWeight: "700" }, profileRole: { color: "#9AB3B5", fontSize: 10, marginTop: 3 },
-  content: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 36, gap: 22, flexGrow: 1 }, topbar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 14 }, topbarCompact: { flexWrap: "wrap" }, eyebrow: { fontSize: 9, color: "#789094", fontWeight: "800", letterSpacing: 1.4 }, pageTitle: { fontSize: 27, color: "#17343B", fontWeight: "800", marginTop: 5 }, topActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }, brandCompact: { width: "100%", color: "#147D72", fontSize: 10, fontWeight: "900", letterSpacing: 1 }, ghostButton: { borderWidth: 1, borderColor: "#D8E1E1", paddingHorizontal: 13, paddingVertical: 10, borderRadius: 9, backgroundColor: "white" }, ghostText: { color: "#4B6268", fontWeight: "700", fontSize: 11 }, logout: { paddingHorizontal: 13, paddingVertical: 10 }, logoutText: { color: "#63777B", fontWeight: "700", fontSize: 11 },
+  sidebar: { width: 238, backgroundColor: "#102C35", padding: 24, paddingTop: 30 }, brandMark: { width: 38, height: 38, borderRadius: 12, backgroundColor: "#D3F0E6", alignItems: "center", justifyContent: "center", marginBottom: 15 }, brandGlyph: { fontSize: 25, color: "#147D72", fontWeight: "700", lineHeight: 30 }, brand: { color: "#FFFFFF", fontWeight: "900", fontSize: 13, letterSpacing: 1.3, lineHeight: 19 }, brandLight: { color: "#90B4B2", fontSize: 11, letterSpacing: 2 }, navCaption: { marginTop: 55, marginBottom: 14, color: "#759397", fontSize: 10, letterSpacing: 1.5, fontWeight: "800" }, navItem: { height: 45, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, marginBottom: 5, borderRadius: 10 }, navActive: { backgroundColor: "#1D444A" }, navIcon: { color: "#96B4B5", fontSize: 17, width: 18 }, navText: { color: "#A9C0C0", fontWeight: "600", fontSize: 13 }, navActiveText: { color: "#FFFFFF", fontWeight: "700", fontSize: 13 }, sidebarBottom: { marginTop: "auto", paddingTop: 22, borderTopWidth: 1, borderColor: "#315056", gap: 14 }, sidebarProfile: { flexDirection: "row", alignItems: "center", gap: 11 }, sidebarSignOut: { paddingVertical: 10, paddingHorizontal: 12, borderRadius: 9, backgroundColor: "#1D444A" }, sidebarSignOutText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" }, avatar: { width: 35, height: 35, borderRadius: 20, backgroundColor: "#D6EEE6", alignItems: "center", justifyContent: "center" }, avatarText: { color: "#176C64", fontWeight: "800", fontSize: 11 }, profileName: { color: "white", fontSize: 12, fontWeight: "700" }, profileRole: { color: "#9AB3B5", fontSize: 10, marginTop: 3 },
+  content: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 36, gap: 22, flexGrow: 1 }, topbar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 14 }, mobileMenuButton: { width: 42, height: 42, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "white", borderWidth: 1, borderColor: "#D8E1E1" }, mobileMenuIcon: { color: "#147D72", fontSize: 21, fontWeight: "800" }, mobileMenuOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 20, elevation: 12 }, mobileMenuBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(12, 31, 35, 0.48)" }, mobileSidebar: { position: "absolute", top: 0, right: 0, height: "100%" }, eyebrow: { fontSize: 9, color: "#789094", fontWeight: "800", letterSpacing: 1.4 }, pageTitle: { fontSize: 27, color: "#17343B", fontWeight: "800", marginTop: 5 }, topActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }, brandCompact: { width: "100%", color: "#147D72", fontSize: 10, fontWeight: "900", letterSpacing: 1 }, ghostButton: { borderWidth: 1, borderColor: "#D8E1E1", paddingHorizontal: 13, paddingVertical: 10, borderRadius: 9, backgroundColor: "white" }, ghostText: { color: "#4B6268", fontWeight: "700", fontSize: 11 },
   welcomeCard: { borderRadius: 17, backgroundColor: "#DDF0EA", padding: 25, minHeight: 186, flexDirection: "row", overflow: "hidden", justifyContent: "space-between", alignItems: "center" }, welcomeCardCompact: { flexDirection: "column", alignItems: "stretch", justifyContent: "flex-start", padding: 20, gap: 8 }, welcomeCopy: { maxWidth: 520 }, welcomeCopyCompact: { width: "100%" }, welcomeKicker: { color: "#398277", fontSize: 9, fontWeight: "900", letterSpacing: 1.4 }, welcomeTitle: { color: "#163B3E", fontSize: 25, lineHeight: 31, fontWeight: "800", marginTop: 8 }, welcomeSub: { color: "#547774", fontSize: 12, marginTop: 8 }, welcomeArt: { width: 170, height: 130, alignItems: "center", justifyContent: "center" }, welcomeArtCompact: { width: "100%", height: 86, alignSelf: "stretch" }, artCircle: { width: 108, height: 108, borderRadius: 55, backgroundColor: "#C5E7DC", alignItems: "center", justifyContent: "center", transform: [{ rotate: "-12deg" }] }, artCircleCompact: { width: 74, height: 74, borderRadius: 38 }, artPlus: { fontSize: 55, color: "#389587", fontWeight: "300" }, artPlusCompact: { fontSize: 38 }, artPill: { position: "absolute", right: 0, bottom: 9, backgroundColor: "#FFFFFF", borderRadius: 15, paddingHorizontal: 12, paddingVertical: 8, transform: [{ rotate: "-5deg" }] }, artPillCompact: { right: 12, bottom: 2 }, artPillText: { color: "#328378", fontWeight: "800", fontSize: 10 },
   sectionHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, sectionTitle: { fontSize: 17, color: "#19363D", fontWeight: "800" }, sectionSub: { fontSize: 11, color: "#849598", marginTop: 4 }, refresh: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: "white", borderWidth: 1, borderColor: "#E1E8E7" }, refreshText: { fontSize: 11, color: "#3C6463", fontWeight: "700" }, stats: { flexDirection: "row", flexWrap: "wrap", gap: 12 }, statsCompact: { gap: 9 }, metric: { backgroundColor: "white", borderRadius: 13, borderWidth: 1, borderColor: "#E7ECEB", padding: 16, flexGrow: 1, flexBasis: 175, minWidth: 155 }, metricTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }, metricLabel: { color: "#697E81", fontSize: 11, fontWeight: "600" }, metricIcon: { width: 29, height: 29, borderRadius: 9, alignItems: "center", justifyContent: "center" }, tealIcon: { backgroundColor: "#E2F4EE" }, blueIcon: { backgroundColor: "#E8F0FE" }, purpleIcon: { backgroundColor: "#F0EAFE" }, amberIcon: { backgroundColor: "#FFF3DE" }, metricValue: { color: "#19363D", fontWeight: "800", fontSize: 27, marginTop: 12 }, metricNote: { color: "#90A0A2", fontSize: 10, marginTop: 3 },
   columns: { flexDirection: "row", alignItems: "flex-start", gap: 16, width: "100%" }, columnsCompact: { flexDirection: "column", alignItems: "stretch" }, primaryColumn: { flex: 1, minWidth: 0 }, primaryColumnCompact: { width: "100%", flex: 0 }, sideColumn: { width: 270, gap: 14 }, sideColumnCompact: { width: "100%" }, panel: { backgroundColor: "white", borderRadius: 14, borderWidth: 1, borderColor: "#E7ECEB", padding: 18, marginBottom: 14 }, panelHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 }, panelHeadCompact: { alignItems: "flex-start", flexDirection: "column" }, billingActions: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 8 }, billingPeriod: { flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 14 }, monthChoices: { gap: 6, alignItems: "center" }, monthChoice: { borderWidth: 1, borderColor: "#DCE5E3", borderRadius: 16, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: "white" }, monthChoiceSelected: { backgroundColor: "#DDF0EA", borderColor: "#9DCFC1" }, monthChoiceText: { color: "#667A7C", fontSize: 10, fontWeight: "700" }, monthChoiceTextSelected: { color: "#176E65" }, yearField: { width: 82, gap: 5 }, yearInput: { borderWidth: 1, borderColor: "#DCE5E3", borderRadius: 8, paddingHorizontal: 9, paddingVertical: 7, fontSize: 11, color: "#1C3439" }, panelTitle: { color: "#19363D", fontSize: 14, fontWeight: "800" }, panelSub: { color: "#8A9A9C", fontSize: 10, marginTop: 4 }, primaryButton: { borderRadius: 8, paddingVertical: 10, paddingHorizontal: 13, backgroundColor: "#147D72" }, primaryButtonText: { color: "white", fontSize: 11, fontWeight: "800" }, formBox: { marginTop: 17, padding: 15, borderRadius: 11, backgroundColor: "#F6FAF9", borderWidth: 1, borderColor: "#DFEAE7", gap: 13 }, formTitle: { color: "#1C4044", fontSize: 13, fontWeight: "800" }, formRow: { flexDirection: "row", gap: 12 }, formRowCompact: { flexDirection: "column" }, formField: { flex: 1, gap: 6 }, fieldLabel: { color: "#62787A", fontSize: 9, fontWeight: "800", letterSpacing: 0.8 }, input: { borderWidth: 1, borderColor: "#DCE5E3", backgroundColor: "white", borderRadius: 8, paddingHorizontal: 11, paddingVertical: 10, fontSize: 12, color: "#1C3439" }, roleChoices: { flexDirection: "row", flexWrap: "wrap", gap: 5 }, specializationOptions: { maxHeight: 210, backgroundColor: "white", borderWidth: 1, borderColor: "#DCE5E3", borderRadius: 8 }, specializationOption: { paddingHorizontal: 11, paddingVertical: 9, borderBottomWidth: 1, borderColor: "#EEF2F1" }, specializationOptionText: { color: "#526A6B", fontSize: 11 }, specializationOptionSelected: { color: "#147D72", fontWeight: "800" }, specializationCustomHint: { color: "#657B7D", fontSize: 10, padding: 10 }, choice: { borderWidth: 1, borderColor: "#DCE5E3", borderRadius: 7, paddingHorizontal: 8, paddingVertical: 8, backgroundColor: "white" }, choiceSelected: { backgroundColor: "#DDF0EA", borderColor: "#9DCFC1" }, choiceText: { color: "#667A7C", fontSize: 10, fontWeight: "600" }, choiceTextSelected: { color: "#176E65" }, submitButton: { alignSelf: "flex-start", paddingHorizontal: 15, paddingVertical: 11, borderRadius: 8, backgroundColor: "#147D72" }, buttonDisabled: { opacity: 0.6 }, formHint: { color: "#8A999A", fontSize: 10 },

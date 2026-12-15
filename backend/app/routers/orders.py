@@ -6,7 +6,10 @@ from uuid import uuid4
 
 from app.database import get_db
 from app.dependencies import get_current_user, require_roles
-from app.models import MedicineOrder, MedicineOrderItem, MedicineOrderPayment, MedicineProduct, Role, User
+from app.models import (
+    Clinic, MedicineOrder, MedicineOrderItem, MedicineOrderPayment,
+    MedicineProduct, Role, User,
+)
 
 router = APIRouter(prefix="/orders", tags=["Patient orders"])
 
@@ -33,8 +36,7 @@ class OrderLineIn(BaseModel):
 class OrderCreateIn(BaseModel):
     items: list[OrderLineIn] = Field(min_length=1)
     delivery_address: str = Field(min_length=10, max_length=1000)
-    latitude: float | None = Field(default=None, ge=-90, le=90)
-    longitude: float | None = Field(default=None, ge=-180, le=180)
+    payment_method: Literal["UPI", "CASH_ON_DELIVERY"] = "CASH_ON_DELIVERY"
 
 
 class OrderStatusUpdateIn(BaseModel):
@@ -44,6 +46,10 @@ class OrderStatusUpdateIn(BaseModel):
 class OrderPaymentIn(BaseModel):
     amount: float = Field(gt=0)
     method: Literal["CASH", "UPI", "CARD", "OTHER"]
+
+
+class PaymentSettingsIn(BaseModel):
+    upi_id: str = Field(min_length=3, max_length=128)
 
 
 class ProductCreateIn(BaseModel):
@@ -71,6 +77,8 @@ def serialize_order(order, items, payments=()):
         "status": order.status,
         "delivery_address": order.delivery_address,
         "total_amount": order.total_amount,
+        "payment_method": order.payment_method,
+        "payment_status": order.payment_status,
         "subtotal": subtotal,
         "delivery_charge": round(max(0, order.total_amount - subtotal), 2),
         "paid_amount": paid_amount,
@@ -108,16 +116,65 @@ def catalog(db: Session = Depends(get_db), actor=Depends(get_current_user)):
     return PRODUCTS + [serialize_product(product) for product in clinic_products(db, actor.clinic_id)]
 
 
+@router.get("/delivery-quote")
+def delivery_quote(actor=Depends(get_current_user)):
+    require_patient(actor)
+    return {"available": True, "delivery_charge": DELIVERY_CHARGE}
+
+
+def serialize_payment_settings(clinic: Clinic) -> dict:
+    return {
+        "clinic_name": clinic.name,
+        "upi_id": clinic.upi_id,
+        "configured": bool(clinic.upi_id),
+    }
+
+
+@router.get("/payment-settings")
+def patient_payment_settings(db: Session = Depends(get_db),
+                             actor=Depends(get_current_user)):
+    require_patient(actor)
+    clinic = db.query(Clinic).filter_by(id=actor.clinic_id).first()
+    if not clinic:
+        raise HTTPException(status_code=404, detail="Hospital not found")
+    return serialize_payment_settings(clinic)
+
+
+@router.get("/admin/payment-settings")
+def get_payment_settings(db: Session = Depends(get_db),
+                         actor=Depends(require_roles(Role.STORE_MANAGER))):
+    clinic = db.query(Clinic).filter_by(id=actor.clinic_id).first()
+    if not clinic:
+        raise HTTPException(status_code=404, detail="Hospital not found")
+    return serialize_payment_settings(clinic)
+
+
+@router.put("/admin/payment-settings")
+def set_payment_settings(data: PaymentSettingsIn, db: Session = Depends(get_db),
+                         actor=Depends(require_roles(Role.STORE_MANAGER))):
+    upi_id = data.upi_id.strip()
+    vpa_parts = upi_id.split("@")
+    if len(vpa_parts) != 2 or not all(vpa_parts) or any(character.isspace() for character in upi_id):
+        raise HTTPException(status_code=422, detail="Enter a valid UPI ID, such as clinic@bank")
+    clinic = db.query(Clinic).filter_by(id=actor.clinic_id).first()
+    if not clinic:
+        raise HTTPException(status_code=404, detail="Hospital not found")
+    clinic.upi_id = upi_id
+    db.commit()
+    db.refresh(clinic)
+    return serialize_payment_settings(clinic)
+
+
 @router.get("/admin/products")
 def admin_products(db: Session = Depends(get_db),
-                   actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN))):
+                   actor=Depends(require_roles(Role.CLINIC_ADMIN, Role.STORE_MANAGER))):
     return [serialize_product(product) for product in clinic_products(
         db, actor.clinic_id, active_only=False)]
 
 
 @router.post("/admin/products")
 def create_product(data: ProductCreateIn, db: Session = Depends(get_db),
-                   actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN))):
+                   actor=Depends(require_roles(Role.STORE_MANAGER))):
     if not data.name.strip() or not data.category.strip():
         raise HTTPException(status_code=422, detail="Item name and category are required")
     product = MedicineProduct(product_key=f"clinic-{uuid4().hex}", clinic_id=actor.clinic_id,
@@ -130,10 +187,13 @@ def create_product(data: ProductCreateIn, db: Session = Depends(get_db),
 
 
 @router.get("")
-def my_orders(db: Session = Depends(get_db), actor=Depends(get_current_user)):
+def my_orders(page: int = Query(1, ge=1), page_size: int = Query(5, ge=1, le=50),
+              db: Session = Depends(get_db), actor=Depends(get_current_user)):
     require_patient(actor)
-    orders = (db.query(MedicineOrder).filter_by(patient_id=actor.id, clinic_id=actor.clinic_id)
-              .order_by(MedicineOrder.created_at.desc()).all())
+    query = db.query(MedicineOrder).filter_by(patient_id=actor.id, clinic_id=actor.clinic_id)
+    total = query.count()
+    orders = (query.order_by(MedicineOrder.created_at.desc(), MedicineOrder.id.desc())
+              .offset((page - 1) * page_size).limit(page_size).all())
     result = []
     for order in orders:
         delivery_name = db.query(User.full_name).filter(User.id == order.delivery_person_id).scalar() if order.delivery_person_id else None
@@ -142,13 +202,13 @@ def my_orders(db: Session = Depends(get_db), actor=Depends(get_current_user)):
                             db.query(MedicineOrderPayment).filter_by(order_id=order.id).all()),
                        "delivery_person_id": order.delivery_person_id,
                        "delivery_person_name": delivery_name})
-    return result
+    return {"items": result, "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/admin")
 def clinic_orders(page: int = Query(1, ge=1), page_size: int = Query(2, ge=1, le=50),
                   db: Session = Depends(get_db),
-                  actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN))):
+                  actor=Depends(require_roles(Role.STORE_MANAGER))):
     base = (db.query(MedicineOrder, User.full_name, User.email)
             .join(User, User.id == MedicineOrder.patient_id)
             .filter(MedicineOrder.clinic_id == actor.clinic_id))
@@ -168,13 +228,16 @@ def clinic_orders(page: int = Query(1, ge=1), page_size: int = Query(2, ge=1, le
 
 
 @router.get("/assignable")
-def assignable_orders(db: Session = Depends(get_db),
-                      actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN, Role.RECEPTIONIST))):
-    rows = (db.query(MedicineOrder, User.full_name, User.email)
-            .join(User, User.id == MedicineOrder.patient_id)
-            .filter(MedicineOrder.clinic_id == actor.clinic_id,
-                    MedicineOrder.status.notin_(["DELIVERED", "CANCELLED"]))
-            .order_by(MedicineOrder.created_at.desc()).limit(500).all())
+def assignable_orders(page: int = Query(1, ge=1), page_size: int = Query(5, ge=1, le=50),
+                      db: Session = Depends(get_db),
+                      actor=Depends(require_roles(Role.STORE_MANAGER))):
+    query = (db.query(MedicineOrder, User.full_name, User.email)
+             .join(User, User.id == MedicineOrder.patient_id)
+             .filter(MedicineOrder.clinic_id == actor.clinic_id,
+                     MedicineOrder.status.notin_(["DELIVERED", "CANCELLED"])))
+    total = query.count()
+    rows = (query.order_by(MedicineOrder.created_at.desc(), MedicineOrder.id.desc())
+            .offset((page - 1) * page_size).limit(page_size).all())
     results = []
     for order, patient_name, patient_email in rows:
         items = db.query(MedicineOrderItem).filter_by(order_id=order.id).all()
@@ -182,12 +245,12 @@ def assignable_orders(db: Session = Depends(get_db),
         results.append({**serialize_order(order, items), "patient_name": patient_name,
                         "patient_email": patient_email, "delivery_person_id": order.delivery_person_id,
                         "delivery_person_name": delivery_name})
-    return results
+    return {"items": results, "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/delivery-staff")
 def delivery_staff(db: Session = Depends(get_db),
-                   actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN, Role.RECEPTIONIST))):
+                   actor=Depends(require_roles(Role.STORE_MANAGER))):
     staff = (db.query(User).filter_by(clinic_id=actor.clinic_id, role=Role.DELIVERY, is_active=True)
              .order_by(User.full_name).all())
     return [{"id": person.id, "name": person.full_name, "email": person.email} for person in staff]
@@ -195,7 +258,7 @@ def delivery_staff(db: Session = Depends(get_db),
 
 @router.patch("/admin/{order_id}/delivery-person")
 def assign_delivery_person(order_id: int, data: DeliveryAssignmentIn, db: Session = Depends(get_db),
-                           actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN, Role.RECEPTIONIST))):
+                           actor=Depends(require_roles(Role.STORE_MANAGER))):
     order = db.query(MedicineOrder).filter_by(id=order_id, clinic_id=actor.clinic_id).first()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -244,7 +307,7 @@ def update_delivery_status(order_id: int, data: OrderStatusUpdateIn, db: Session
 
 @router.patch("/admin/{order_id}/status")
 def update_order_status(order_id: int, data: OrderStatusUpdateIn, db: Session = Depends(get_db),
-                        actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN))):
+                        actor=Depends(require_roles(Role.STORE_MANAGER))):
     transitions = {
         "PLACED": {"CONFIRMED", "CANCELLED"},
         "CONFIRMED": {"PREPARING", "CANCELLED"},
@@ -268,7 +331,7 @@ def update_order_status(order_id: int, data: OrderStatusUpdateIn, db: Session = 
 
 @router.post("/admin/{order_id}/payments")
 def record_order_payment(order_id: int, data: OrderPaymentIn, db: Session = Depends(get_db),
-                         actor=Depends(require_roles(Role.SUPER_ADMIN, Role.CLINIC_ADMIN))):
+                         actor=Depends(require_roles(Role.STORE_MANAGER))):
     order = (db.query(MedicineOrder).filter_by(id=order_id, clinic_id=actor.clinic_id)
              .with_for_update().first())
     if not order:
@@ -283,6 +346,7 @@ def record_order_payment(order_id: int, data: OrderPaymentIn, db: Session = Depe
         raise HTTPException(status_code=422, detail=f"Payment exceeds the remaining balance of {amount_due:.2f}")
     db.add(MedicineOrderPayment(order_id=order.id, amount=amount, method=data.method,
                                 received_by=actor.id))
+    order.payment_status = "PAID" if amount >= amount_due else "PARTIALLY_PAID"
     db.commit()
     items = db.query(MedicineOrderItem).filter_by(order_id=order.id).all()
     payments = db.query(MedicineOrderPayment).filter_by(order_id=order.id).order_by(MedicineOrderPayment.created_at).all()
@@ -308,16 +372,23 @@ def create_order(data: OrderCreateIn, db: Session = Depends(get_db), actor=Depen
     address = data.delivery_address.strip()
     if len(address) < 10:
         raise HTTPException(status_code=422, detail="Enter a complete delivery address")
-    if (data.latitude is None) != (data.longitude is None):
-        raise HTTPException(status_code=422, detail="Both current-location coordinates are required")
-    if data.latitude is not None:
-        address += f"\nGPS location: {data.latitude:.6f}, {data.longitude:.6f}"
+    clinic = db.query(Clinic).filter_by(id=actor.clinic_id).first()
+    if not clinic:
+        raise HTTPException(status_code=404, detail="Choose a hospital before placing an order")
+    if data.payment_method == "UPI" and not clinic.upi_id:
+        raise HTTPException(
+            status_code=503,
+            detail="UPI payments are not set up by this clinic yet. Choose cash on delivery or contact the clinic.",
+        )
 
     subtotal = round(sum(available_products[product_id]["price"] * quantity
                          for product_id, quantity in quantities.items()), 2)
     total = round(subtotal + DELIVERY_CHARGE, 2)
     order = MedicineOrder(patient_id=actor.id, clinic_id=actor.clinic_id,
-                          delivery_address=address, total_amount=total, status="PLACED")
+                          delivery_address=address, total_amount=total,
+                          payment_method=data.payment_method,
+                          payment_status="PENDING",
+                          status="PLACED")
     db.add(order)
     db.flush()
     order_items = []

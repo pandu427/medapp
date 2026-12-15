@@ -4,6 +4,7 @@ Run from backend/: python -m scripts.seed_super_admin
 Required: SUPER_ADMIN_NAME, SUPER_ADMIN_EMAIL, SUPER_ADMIN_PASSWORD.
 """
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy import inspect, text
 
 from app.database import Base, engine, SessionLocal
 from app.models import SuperAdmin
@@ -18,6 +19,9 @@ def main():
     if not name or not email or len(password) < 12:
         raise SystemExit("Set SUPER_ADMIN_NAME, SUPER_ADMIN_EMAIL, and SUPER_ADMIN_PASSWORD (at least 12 characters).")
     Base.metadata.create_all(bind=engine)
+    if "mobile" not in {column["name"] for column in inspect(engine).get_columns("super_admins")}:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE super_admins ADD COLUMN mobile VARCHAR(30) NOT NULL DEFAULT ''"))
     with SessionLocal() as db:
         admin = db.query(SuperAdmin).filter(SuperAdmin.email == email).first()
         if admin:

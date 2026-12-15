@@ -3,6 +3,8 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { router } from "expo-router";
 import { api } from "../src/services/api";
 import { clearSuperAdminToken, getSuperAdminToken } from "../src/services/auth";
+import MobileRoleMenu from "../src/components/MobileRoleMenu";
+import ProfilePhotoButton from "../src/components/ProfilePhotoButton";
 
 type Hospital = {
   id: number;
@@ -158,7 +160,7 @@ export default function SuperAdminPage() {
     <View style={[s.shell, compact && s.shellCompact]}>
       <View style={[s.header, compact && s.headerCompact]}>
         <View><Text style={s.eyebrow}>MEDICAL MANAGEMENT</Text><Text style={s.title}>Hospital network</Text><Text style={s.muted}>Manage hospital registration and access.</Text></View>
-        <Pressable style={s.signOutButton} onPress={() => void signOut()}><Text style={s.signOutText}>Sign out</Text></Pressable>
+        <View style={s.headerActions}><MobileRoleMenu roleLabel="Super admin" items={[{ label: "Hospital network", onPress: () => undefined }]} onSignOut={signOut} />{!compact && <><ProfilePhotoButton name="Super Admin" isSuperAdmin /><Pressable style={s.signOutButton} onPress={() => router.push("/account-security?account=super-admin")}><Text style={s.signOutText}>Account security</Text></Pressable><Pressable style={s.signOutButton} onPress={() => void signOut()}><Text style={s.signOutText}>Sign out</Text></Pressable></>}</View>
       </View>
 
       <View style={[s.statsRow, compact && s.statsColumn]}>
@@ -248,6 +250,7 @@ const s = StyleSheet.create({
   title: { color: "#172B45", fontSize: 30, fontWeight: "900", marginTop: 3 },
   muted: { color: "#6B7B8E", fontSize: 13, marginTop: 4 },
   header: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 14 },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 8 },
   headerCompact: { alignItems: "flex-start" },
   signOutButton: { borderRadius: 9, paddingVertical: 10, paddingHorizontal: 15, borderWidth: 1, borderColor: "#D5DEE8", backgroundColor: "#FFFFFF" },
   signOutText: { fontWeight: "800", color: "#40546C" },
